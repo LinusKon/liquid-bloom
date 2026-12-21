@@ -79,7 +79,16 @@ jobs:
         with:
           name: game
           path: dist
-      - run: node scripts/check-release.mjs --browser=${{ matrix.browser }} --software
+      - name: Check for a Windows sound device
+        id: audio
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-CimInstance Win32_SoundDevice -Filter "Status = 'OK'")) {
+            Write-Host 'No sound device. Test realtime Web Audio with silent output.'
+            'option=--silentOutput' >> $env:GITHUB_OUTPUT
+          }
+      - run: node scripts/check-release.mjs --browser=${{ matrix.browser }} --software ${{ steps.audio.outputs.option }}
       - name: Stage the tested build for Pages
         if: matrix.os == 'ubuntu-24.04' && github.repository == 'LinusKon/liquid-bloom' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

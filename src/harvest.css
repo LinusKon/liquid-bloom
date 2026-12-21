@@ -171,6 +171,11 @@
 @media (max-width:960px) { #notices { width:calc(100% - 352px); } }
 #welcome, #garden-note { border-radius:30px; text-align:center; text-wrap:balance; max-width:100%; }
 #welcome { display:flex; align-items:center; gap:14px; padding:5px 6px 5px 20px; --voice:#ffb8d4; }
+/* A caption can change between aiming and tapping. Keep Skip anchored to
+   the same top corner, even when a longer line wraps on a phone. */
+#welcome:not(.aside) { width:100%; }
+#welcome:not(.aside) .words { flex:1; min-width:0; }
+#welcome:not(.aside) #skip { align-self:flex-start; margin-top:2px; }
 #welcome[data-voice='willow'] { --voice:#acf7de; }
 #line { font:italic 400 clamp(17px,1.6vw,21px)/1.25 var(--serif); }
 #welcome .words { display:grid; gap:3px; padding:4px 0; }

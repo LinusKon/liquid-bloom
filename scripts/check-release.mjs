@@ -7,14 +7,15 @@ import { parseArgs } from 'node:util'
 import { chromium, firefox, webkit } from 'playwright-core'
 import { preview } from 'vite'
 
-const { values: { browser: channel, executablePath, software, proof } } = parseArgs({ options: {
+const { values: { browser: channel, executablePath, software, silentOutput, proof } } = parseArgs({ options: {
   browser: { type: 'string', default: 'chrome' }, executablePath: { type: 'string' },
-  software: { type: 'boolean' }, proof: { type: 'string' },
+  software: { type: 'boolean' }, silentOutput: { type: 'boolean' }, proof: { type: 'string' },
 } })
 const engines = { chrome: chromium, msedge: chromium, firefox, webkit }
 assert(Object.hasOwn(engines, channel), `Unknown browser: ${channel}`)
 const engine = engines[channel]
 assert(!software || engine === chromium, '--software requires Chrome or Edge')
+assert(!silentOutput || engine === chromium, '--silentOutput requires Chrome or Edge')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dist = join(root, 'dist')
 const site = new URL('https://linuskon.github.io/liquid-bloom/')
@@ -78,6 +79,21 @@ async function play(browser, base, touch) {
   page.setDefaultTimeout(software ? 120_000 : 30_000)
   const failures = []
   const missing = new Set(assets)
+  // Observe the game's own live mixer, including on hosts without speakers.
+  // No injected audio context or exception filter: device errors still fail.
+  const audio = engine === chromium ? await page.context().newCDPSession(page) : null
+  let mixer
+  if (audio) {
+    audio.on('WebAudio.contextCreated', ({ context }) => {
+      if (context.contextType === 'realtime') mixer = context.contextId
+    })
+    await audio.send('WebAudio.enable')
+  }
+  async function audioTime() {
+    assert(mixer, `${mode}: no realtime audio context`)
+    const { realtimeData } = await audio.send('WebAudio.getRealtimeData', { contextId: mixer })
+    return realtimeData.currentTime
+  }
   await page.route('**/*', route => {
     const url = route.request().url()
     if (url.startsWith(base)) return route.continue()
@@ -94,22 +110,17 @@ async function play(browser, base, touch) {
   })
   const see = selector => page.locator(selector).waitFor({ state: 'visible' })
   const choose = selector => touch ? page.locator(selector).tap() : page.locator(selector).click()
-  // Two frames on a CPU rasterizer can span several lines of dialogue.
-  // Hit-test Start and the moving Skip button without waiting for their
-  // positions to stay identical across frames. Use real pointer input.
-  const pressNow = async button => {
-    const point = await page.waitForFunction(selector => {
-      const target = document.querySelector(selector)
-      if (!target || target.matches(':disabled') || target.closest('[inert]')) return
-      const rect = target.getBoundingClientRect()
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
-      if (target.contains(document.elementFromPoint(x, y))) return { x, y }
-    }, button, { polling: 50 })
-    const { x, y } = await point.jsonValue()
-    await point.dispose()
-    if (touch) await page.touchscreen.tap(x, y)
-    else await page.mouse.click(x, y)
-  }
+  // A CPU renderer can take several seconds per frame. Use a single hit test
+  // for the timed intro instead of waiting through multiple composited frames.
+  const aim = button => page.locator(`${button}:visible:enabled`).evaluate(target => {
+    const rect = target.getBoundingClientRect()
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
+    if (target.closest('[inert]') || !target.contains(document.elementFromPoint(x, y))) {
+      throw Error(`${target.id} is not reachable`)
+    }
+    return { x, y }
+  })
+  const press = ({ x, y }) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
   const shot = async name => {
     if (proof) await page.screenshot({ path: join(proof, `${mode}-${name}.jpg`), quality: 90 })
   }
@@ -131,12 +142,20 @@ async function play(browser, base, touch) {
       }, { once: true })
       return state
     })
-    await pressNow('#enter:enabled')
-    await pressNow(intro)
+    await press(await aim('#enter'))
+    const skip = await aim(intro)
+    if (!software) {
+      // Keep the pointer in place through the first change of caption.
+      const first = await page.textContent('#line')
+      await page.waitForFunction(line => document.querySelector('#line').textContent !== line, first)
+      assert.deepEqual(await aim(intro), skip, `${mode}: Skip moved with the caption`)
+    }
+    await press(skip)
     await page.locator('#game.playing #welcome[hidden]').waitFor({ state: 'attached' })
     assert((await result.jsonValue()).skipped, `${mode}: missed the Skip button`)
     await result.dispose()
     await see('#garden')
+    const started = audio && await audioTime()
     // Sample immediately after a live WebGL draw, before compositing clears its buffer.
     const colours = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
       const canvas = document.createElement('canvas')
@@ -148,6 +167,11 @@ async function play(browser, base, touch) {
     })))
     assert(colours > 64, `${mode}: empty playfield`)
     await shot('play')
+    if (audio) {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      assert(await audioTime() > started, `${mode}: Web Audio clock stalled`)
+      console.log(`${mode}: realtime Web Audio advancing (${silentOutput ? 'silent output' : 'default output'})`)
+    }
     if (touch) {
       await choose('#garden')
       await choose('#ground-here:enabled')
@@ -248,6 +272,7 @@ const server = await preview({
 try {
   const base = `http://127.0.0.1:${server.httpServer.address().port}${site.pathname}`
   const args = software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu']
+  if (silentOutput) args.push('--disable-audio-output')
   const browser = await engine.launch(engine === chromium ? { channel, executablePath, args } : { executablePath })
   try {
     console.log(`${process.platform} ${process.arch}: ${channel} ${browser.version()}`)

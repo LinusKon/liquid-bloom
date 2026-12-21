@@ -62,6 +62,8 @@ Open the URL printed by Vite. `npm run build` type-checks the game and creates `
 
 `npm test` builds the site and plays it in an installed Google Chrome under the same subpath as GitHub Pages. For Microsoft Edge use `npm test -- --browser=msedge`. Add `--software` after `--` for either browser on a machine without a GPU. This checks compatibility, not frame rate.
 
+On Windows runners without an audio device, `--silentOutput` routes Chromium’s output away from the OS. The check still requires the game’s live Web Audio clock to advance and fails on browser errors. Check audible playback separately on a Windows PC with speakers or headphones.
+
 For Firefox and WebKit, run `npx playwright-core install --no-remove firefox webkit` once, then `npm test -- --browser=firefox` or `npm test -- --browser=webkit`. The checks use keyboard, mouse and simulated touch input. Before Pages can publish, Chrome on Linux and both Chrome and Edge on Windows must pass against the same build.
 
 ## Credits and license
