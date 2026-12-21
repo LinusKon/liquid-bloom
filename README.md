@@ -17,6 +17,8 @@ In Liquid Bloom you can pull the ground up to reach a flower, pour a bridge acro
 
 Open **Worlds** to visit another place or enter a number. The landscape keeps growing as you walk. Share the URL to start someone in the same world. Your gardens, companions and changes to the terrain stay in this browser, separately for each world. Clearing site data removes them. No account required.
 
+For smooth play, turn on graphics acceleration in your browser. If WebGL runs on the CPU, the game uses smaller textures and renders at a lower resolution. It can still be slow.
+
 ## How to play
 
 | | Keyboard and mouse | Touch |

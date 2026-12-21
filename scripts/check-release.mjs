@@ -94,6 +94,22 @@ async function play(browser, base, touch) {
   })
   const see = selector => page.locator(selector).waitFor({ state: 'visible' })
   const choose = selector => touch ? page.locator(selector).tap() : page.locator(selector).click()
+  // Two frames on a CPU rasterizer can span several lines of dialogue.
+  // Hit-test Start and the moving Skip button without waiting for their
+  // positions to stay identical across frames. Use real pointer input.
+  const pressNow = async button => {
+    const point = await page.waitForFunction(selector => {
+      const target = document.querySelector(selector)
+      if (!target || target.matches(':disabled') || target.closest('[inert]')) return
+      const rect = target.getBoundingClientRect()
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
+      if (target.contains(document.elementFromPoint(x, y))) return { x, y }
+    }, button, { polling: 50 })
+    const { x, y } = await point.jsonValue()
+    await point.dispose()
+    if (touch) await page.touchscreen.tap(x, y)
+    else await page.mouse.click(x, y)
+  }
   const shot = async name => {
     if (proof) await page.screenshot({ path: join(proof, `${mode}-${name}.jpg`), quality: 90 })
   }
@@ -107,9 +123,19 @@ async function play(browser, base, touch) {
     await ready(touch ? 'Honeywood' : 'Blossom Cove')
     if (!touch) await card(page, response, base)
     await shot('start')
-    await choose('#enter')
-    await see('#game.playing #skip')
-    await choose('#skip')
+    const intro = '#game.playing #skip[aria-label="Skip introduction"]'
+    const result = await page.evaluateHandle(() => {
+      const state = { skipped: false }
+      document.getElementById('skip').addEventListener('click', event => {
+        state.skipped = event.isTrusted
+      }, { once: true })
+      return state
+    })
+    await pressNow('#enter:enabled')
+    await pressNow(intro)
+    await page.locator('#game.playing #welcome[hidden]').waitFor({ state: 'attached' })
+    assert((await result.jsonValue()).skipped, `${mode}: missed the Skip button`)
+    await result.dispose()
     await see('#garden')
     // Sample immediately after a live WebGL draw, before compositing clears its buffer.
     const colours = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {

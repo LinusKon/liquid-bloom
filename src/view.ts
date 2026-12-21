@@ -90,6 +90,7 @@ export class Cove {
   private readonly horizontalStride = new Vector2()
   private readonly verticalStride = new Vector2()
   private readonly mobile = matchMedia('(pointer:coarse)').matches
+  private readonly software: boolean
   private scale = 1
   private samples = 0
   private missed = 0
@@ -97,7 +98,12 @@ export class Cove {
 
   constructor(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
     const renderer = this.renderer = new WebGLRenderer({canvas,context,alpha:false,antialias:false})
-    const field = new LacquerField(renderer,this.mobile ? 352 : 512)
+    // A CPU rasterizer can take seconds per frame. Start within its budget
+    // rather than queuing dozens of full-resolution frames before Auto reacts.
+    const debug=context.getExtension('WEBGL_debug_renderer_info')
+    this.software=!!debug && /SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver/i.test(
+      context.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+    const field = new LacquerField(renderer,this.software ? 160 : this.mobile ? 352 : 512)
     const journal = new Journal()
     const hdr = renderer.extensions.has('EXT_color_buffer_float') ? HalfFloatType : UnsignedByteType
     this.reflection = new WebGLRenderTarget(1,1,{
@@ -141,7 +147,7 @@ export class Cove {
       uFollower:field.uniforms.uFollower, uSeed:{value:new Vector2(journal.seed & 65535,journal.seed >>> 16)},
       uCoast:{value:-CELL*coastEnd(journal.seed)}, uDusk:{value:this.dusk},
     }
-    this.sunlight = new Sunlight(this.mobile ? 1024 : 2048,animation)
+    this.sunlight = new Sunlight(this.software ? 512 : this.mobile ? 1024 : 2048,animation)
     const uniforms = {
       ...animation, ...pigmentMaps(), ...field.uniforms, ...this.sunlight.uniforms, ...growingSeason(),
       uHeight:this.height, uMirror:this.mirror, uReflection:this.surroundings, uReflectedView:{value:this.reflectedView},
@@ -232,10 +238,10 @@ export class Cove {
 
   resize() {
     const w = innerWidth, h = innerHeight
-    const limit = (this.mobile ? 1_180_000 : 2_550_000) * (this.mode==='fine' ? 1.45 : 1)
+    const limit = (this.software ? 96_000 : this.mobile ? 1_180_000 : 2_550_000) * (this.mode==='fine' ? 1.45 : 1)
     const dpi = Math.min(Math.max(devicePixelRatio,1.25),1.9,Math.sqrt(limit/(w*h))) * this.scale
     const width = Math.max(2,Math.round(w*dpi)), height = Math.max(2,Math.round(h*dpi))
-    const factor = this.mode==='light' ? .33 : this.mode==='fine' ? .72 : this.mobile ? .4 : .55
+    const factor = this.mode==='light' || this.software ? .33 : this.mode==='fine' ? .72 : this.mobile ? .4 : .55
     this.renderer.setSize(width,height,false)
     this.walk.resize(w,h)
     this.hasView = false
@@ -253,7 +259,7 @@ export class Cove {
     this.height.value = height
     this.horizontalStride.set(5.8/width,0)
     this.verticalStride.set(0,5.8/height)
-    this.light.value=this.mode==='light' || this.scale<.86
+    this.light.value=this.software || this.mode==='light' || this.scale<.86
     this.cooldown = 18
     this.missed = this.samples = 0
   }
