@@ -1,0 +1,107 @@
+name: Liquid Bloom Pages
+run-name: ${{ inputs.publish && 'Publish' || 'Check' }} Liquid Bloom · ${{ github.ref_name }}
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested game to Pages (main at the release tag only)
+        type: boolean
+        default: false
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build the game
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && '0' || '1' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Require the release tag on main
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")" != "$GITHUB_SHA" ]]; then
+            echo '::error::Publish only from main at the release tag matching package.json.'
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: game
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    name: Play in ${{ matrix.browser }} on ${{ matrix.os }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            browser: chrome
+          - os: windows-2025
+            browser: chrome
+          - os: windows-2025
+            browser: msedge
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: game
+          path: dist
+      - run: node scripts/check-release.mjs --browser=${{ matrix.browser }} --software
+      - name: Stage the tested build for Pages
+        if: matrix.os == 'ubuntu-24.04' && github.repository == 'LinusKon/liquid-bloom' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+          retention-days: 1
+
+  publish:
+    name: Publish to GitHub Pages
+    needs: check
+    if: github.repository == 'LinusKon/liquid-bloom' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

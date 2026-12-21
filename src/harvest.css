@@ -1,0 +1,309 @@
+/* The three places in the dock never move when a new visitor or flower
+   comes into reach. Context actions live on a separate, lighter row. */
+#nursery, #notices {
+  position:fixed; pointer-events:none; font:500 14px/1.16 var(--sans);
+  --shade:#180f2bd1; --rim:1px solid #fff6e54d;
+  --foot:max(22px,env(safe-area-inset-bottom)); --edge:max(20px,env(safe-area-inset-left));
+}
+#nursery { inset:0; }
+#game:not(.playing) :is(#nursery,#notices), #bay.shaping ~ #nursery,
+#bay.shaping ~ #notices #garden-note, #game.travelling :is(#nursery,#jump,#slide,#garden-note) { display:none; }
+#nursery button, #skip {
+  pointer-events:auto; display:flex; justify-content:center; align-items:center; gap:8px;
+  min-height:42px; padding:0 14px; border-radius:30px; white-space:nowrap;
+}
+#nursery .inkdrop, #dock, .journal, #garden-note, #welcome, #plot-form {
+  background:var(--shade); border:var(--rim);
+  box-shadow:0 4px 18px #1406202e, inset 0 1px #ffffff12;
+  backdrop-filter:blur(21px) saturate(1.17); -webkit-backdrop-filter:blur(21px) saturate(1.17);
+}
+#nursery .inkdrop:hover:not(:disabled) { background:#2f2048e3; }
+#nursery button:focus-visible { outline-offset:1px; }
+#nursery kbd {
+  font:600 11px/1 var(--sans); border:1px solid #fff6e551; min-width:21px; padding:0 5px;
+  height:21px; border-radius:6px; background:#ffffff0e; box-shadow:none;
+}
+#nursery .milk { background:linear-gradient(#fffdf5,#ffefd9); color:var(--ink); box-shadow:0 2px 10px #160a2524,inset 0 -2px 1px #ad7a4917; }
+#nursery .milk:hover { background:#fff6d7; }
+#nursery .milk kbd { color:inherit; border-color:#25163044; }
+#nursery button:disabled { cursor:default; }
+#nursery .milk:disabled { opacity:.72; }
+#dock, #harvest, #plot-form { position:absolute; bottom:var(--foot); left:50%; transform:translateX(-50%); align-items:center; }
+#dock {
+  display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); width:min(490px,calc(100vw - 24px));
+  padding:5px; border-radius:34px; gap:4px; background:linear-gradient(130deg,#201536cf,#221534db);
+}
+#nursery:has(#plot-form:not([hidden])) :is(#dock,#harvest,#new-garden), #nursery:has(.journal:not([hidden])) #harvest { display:none; }
+#nursery #new-garden { position:absolute; top:max(18px,env(safe-area-inset-top)); left:var(--edge); color:#bcffdf; }
+#nursery #new-garden svg { width:19px; height:19px; }
+#game:has(#plot-form:not([hidden]),.journal:not([hidden])) :is(#jump,#slide), #nursery:has(.journal:not([hidden])) ~ #notices #garden-note { display:none; }
+#dock button { padding:0 9px; min-height:44px; }
+#dock #shape { padding:0 19px; font-weight:600; }
+#dock button:not(.milk):is(:hover,[aria-expanded='true']), .journal button:hover { background:#ffffff16; }
+#garden svg { color:#b0ffd8; width:23px; height:23px; flex:none; }
+#friends svg, #pet svg { color:#ffc5d8; }
+#garden .mark, #garden-tally, .amount, #friend-count { font-variant-numeric:tabular-nums; }
+#friend-count { background:#ffcbdc; color:#2d1737; padding:4px 6px; min-width:20px; font:700 12px/1 var(--sans); border-radius:15px; }
+#friend-count:empty { display:none; }
+#friends { position:relative; }
+#nectar-count {
+  display:inline-flex; align-items:center; gap:5px; position:absolute; top:-12px; right:6px;
+  border:1px solid #ffe7a582; padding:3px 7px; border-radius:23px; background:#3e2039;
+  box-shadow:0 2px 8px #3b123853; color:#fff4ce; font-size:12px; font-variant-numeric:tabular-nums;
+}
+#nectar-count::before, .droplet {
+  content:''; width:11px; height:11px; display:block; flex:none; transform:rotate(-45deg);
+  border-radius:68% 14% 70% 66%; background:radial-gradient(ellipse at 33% 23%,#fffbe3 9%,#ffe16b 21%,#ffae16 55%,#ee6b12);
+  box-shadow:inset 0 0 2px #fffac6,0 0 7px #ffb11394;
+}
+#harvest #offer { border-color:#ffde9ca3; color:#ffedba; }
+#offer .droplet { width:15px; height:15px; }
+#offer b { display:none; font-weight:600; }
+#offer[data-mode='return'] .droplet { display:none; }
+#harvest #offer[data-mode='return'] { border-color:#a4ffd5a3; color:#b7ffde; }
+#harvest { display:flex; gap:7px; bottom:calc(var(--foot) + 65px); justify-content:center; }
+#harvest button { min-height:44px; }
+#nursery .pip {
+  width:18px; height:18px; border-radius:60% 40% 56% 44% / 62% 56% 44% 38%; display:block;
+  flex:none; transform:rotate(-14deg); box-shadow:inset 1px 2px 4px #ffffff70, inset -1px -3px 4px #210a4540;
+  background:radial-gradient(ellipse at 32% 20%,#fff9d8,transparent 26%),conic-gradient(from 45deg,var(--tint),var(--low),var(--tint),#ffdc81,var(--tint));
+}
+#nursery [data-tier='0'] { --tone:#e3dce8; }
+#nursery [data-tier='1'] { --tone:#99efdb; }
+#nursery [data-tier='2'] { --tone:#dfbeff; }
+#nursery [data-tier='3'] { --tone:#ffdd81; }
+#nursery [data-tier='3'] .pip { box-shadow:0 0 10px #ffdf778c,inset 1px 2px 4px #fff9; }
+#harvest [data-tier='2'], #harvest [data-tier='3'] { border-color:var(--tone); }
+.flower-label { text-align:left; }
+#nursery em { color:var(--tone); font:500 11px/1.2 var(--sans); }
+.flower-label em { display:block; margin-top:1px; font-size:10.5px; }
+.amount { font-size:12px; color:#fff3dcce; }
+#plot-form { display:flex; padding:6px; gap:10px; border-radius:29px; }
+#plot-help { padding-left:12px; text-wrap:balance; }
+#plot-form #fold-site, .journal .intro button { border:1px solid #fff6e54d; border-radius:50%; width:42px; padding:0; }
+#plot-form #fold-site:hover { background:#ffffff24; }
+
+/* On short screens only the list scrolls. The way back stays within reach. */
+.journal {
+  position:absolute; top:max(81px,calc(env(safe-area-inset-top) + 59px)); left:var(--edge); pointer-events:auto;
+  display:flex; flex-direction:column; width:312px; padding:17px 18px 16px; border-radius:26px;
+  max-height:calc(100% - var(--foot) - 158px - env(safe-area-inset-top)); background:#1a102edb;
+}
+.journal .intro { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.journal h2 { margin:0; font:italic 28px/1.2 var(--serif); }
+.journal p { margin:3px 0 14px; color:#ffe5b4; font-size:13px; line-height:1.38; text-wrap:pretty; }
+#garden-register, #companions { min-height:0; overflow-y:auto; touch-action:pan-y; scrollbar-width:thin; scrollbar-color:#fff5 transparent; overscroll-behavior:contain; }
+.journal ul { display:grid; margin:0; list-style:none; padding:9px 0 0; border-top:1px solid #fff6e537; }
+#garden-sites { display:grid; gap:6px; }
+#garden-sites button {
+  display:grid; grid-template-columns:1fr auto auto; gap:6px 10px; text-align:left;
+  border-radius:14px; padding:10px 12px; border:var(--rim); font-size:13px;
+}
+#garden-sites button:disabled { background:#9bf7ce14; border-color:#bfffe567; }
+#garden-sites strong { font-weight:600; }
+#garden-sites small { font-size:12px; font-variant-numeric:tabular-nums; }
+#garden-sites span { font-size:12px; color:#ffd3ed; }
+#garden-sites button:disabled span { color:#b4ffdb; }
+#garden-sites i {
+  grid-column:1/-1; height:5px; width:100%; border-radius:4px;
+  background:linear-gradient(90deg,#96e9cd,#ffe59a) left center / var(--progress) 100% no-repeat,#fff2;
+  mask-image:repeating-linear-gradient(to right,#000 0 calc(12.5% - 3px),transparent calc(12.5% - 3px) 12.5%);
+}
+#garden-register #garden-hint { margin:10px 2px 13px; color:#e7d9eb; font-size:12px; }
+.journal ul:empty { display:none; }
+.journal li { display:flex; align-items:center; gap:10px; font-size:13px; padding:5px 3px; }
+.journal li span { flex:1; }
+#kinds small { color:#ffe4b2; font-size:12px; min-width:25px; text-align:right; }
+#kinds li:not(.missing) span::after { content:''; display:inline-block; width:8px; height:4px; border:solid #aeffcb; border-width:0 0 1.5px 1.5px; transform:translate(6px,-3px) rotate(-45deg); }
+#kinds .missing span { color:#e6dce6c2; }
+#kinds .missing .pip { opacity:.55; }
+#kinds b { display:block; font-size:11px; color:#ffd4ea; font-weight:400; margin-top:2px; }
+#kinds li:not(.missing) b { display:none; }
+#companions li { min-height:52px; }
+#companions small { display:block; color:#ffd8e0; font-size:12px; margin-top:3px; }
+#companions button, #trail { border:var(--rim); font-size:13px; }
+#trail { margin-top:13px; }
+#friends-note { margin:8px 0 4px; color:#ffedf3; }
+#nectar-note { margin:0 0 11px; }
+#companions button:disabled { color:#afeace; border-color:transparent; background:none; }
+#companions button[data-portrait] {
+  position:relative; display:block; text-align:left; padding:5px 24px 5px 5px;
+  flex:1; font-weight:600; border:none; border-radius:10px;
+}
+#companions button[data-portrait]:not(:disabled)::after {
+  content:''; position:absolute; top:40%; right:10px; width:7px; height:7px;
+  border:solid #ffd6dc; border-width:1.5px 1.5px 0 0; transform:rotate(45deg);
+}
+#nursery:has(#portrait:not([hidden])) > :not(#portrait),
+#game:has(#portrait:not([hidden])) :is(#tools,#slide,#jump,#garden-note) { display:none; }
+#portrait {
+  position:fixed; inset:0; cursor:grab; pointer-events:auto; touch-action:none;
+  user-select:none; text-align:center; color:#fff6e8; text-shadow:0 2px 9px #1610326e;
+}
+#portrait:active { cursor:grabbing; }
+#portrait-close { position:absolute; left:var(--edge); top:max(16px,env(safe-area-inset-top)); }
+#portrait > div { position:absolute; bottom:max(4vh,var(--foot)); width:100%; }
+#portrait-kind { letter-spacing:.15em; font:600 11px/1.3 var(--sans); text-transform:uppercase; color:#ffe0ca; }
+#portrait h2 { font:italic 400 clamp(34px,5vh,68px)/1.06 var(--serif); margin:3px 0; }
+#portrait-help { font:500 13px/1.34 var(--sans); color:#ffeed9c4; margin:6px 0 0; }
+@media (min-aspect-ratio:6/5) {
+  #portrait > div { width:auto; bottom:8vh; left:max(4vw,var(--edge)); text-align:left; }
+}
+@media (max-height:480px) {
+  #portrait > div { bottom:var(--foot); }
+  #portrait h2 { font-size:27px; }
+  #portrait-kind { font-size:9px; }
+  #portrait-help { font-size:11px; }
+}
+#rewards { position:absolute; inset:0; overflow:hidden; }
+#rewards div { position:absolute; display:grid; justify-items:center; gap:4px; }
+#rewards strong {
+  color:#fffadf; font:italic 600 clamp(36px,4vw,62px)/1 var(--serif); letter-spacing:-.05em;
+  text-shadow:0 1px 1px #502238,0 3px 11px #1d0c26ce,0 0 22px var(--low),0 0 34px var(--tint);
+  animation:prize .52s cubic-bezier(.24,.75,.26,1.37) both;
+}
+#rewards span { color:var(--tone); background:#191026d9; padding:6px 12px; border:1px solid #fff3; border-radius:20px; white-space:nowrap; font-size:12px; }
+@keyframes prize { 0% { transform:scale(.42); } 56% { transform:scale(1.14); } 100% { transform:scale(1); } }
+
+/* Voices and garden messages share a stack rather than fighting for the
+   centre of the screen. Walking and the two thumb zones remain live. */
+#notices { top:max(20px,env(safe-area-inset-top)); width:min(660px,calc(100% - 462px)); left:50%; transform:translateX(-50%); display:grid; justify-items:center; gap:8px; }
+@media (max-width:960px) { #notices { width:calc(100% - 352px); } }
+#welcome, #garden-note { border-radius:30px; text-align:center; text-wrap:balance; max-width:100%; }
+#welcome { display:flex; align-items:center; gap:14px; padding:5px 6px 5px 20px; --voice:#ffb8d4; }
+#welcome[data-voice='willow'] { --voice:#acf7de; }
+#line { font:italic 400 clamp(17px,1.6vw,21px)/1.25 var(--serif); }
+#welcome .words { display:grid; gap:3px; padding:4px 0; }
+#invitation { font:500 12px/1.3 var(--sans); color:var(--voice); }
+#welcome.aside { padding:3px 5px 3px 16px; animation:uncurl .48s both; }
+#welcome.aside #line { font-size:17px; }
+#welcome.aside .wavelet i { height:10px; }
+.calm #welcome.aside { animation:none; }
+#skip { font-size:12px; min-height:38px; padding:0 10px 0 13px; gap:4px; background:#fff1; color:var(--ivory); }
+#skip:hover { background:#ffffff24; }
+#skip svg { width:15px; height:15px; }
+.wavelet { height:25px; display:flex; align-items:center; gap:2px; color:var(--voice); }
+.wavelet i { width:3px; height:19px; border-radius:5px; background:currentColor; animation:whisper 1s ease-in-out infinite alternate; }
+.wavelet i:nth-child(even) { height:13px; animation-delay:-.4s; }
+.wavelet i:nth-child(3) { animation-delay:-.7s; }
+.wavelet i:first-child, .wavelet i:last-child { height:8px; }
+@keyframes whisper { from { transform:scaleY(.45); } to { transform:scaleY(1.08); } }
+#garden-note { padding:11px 18px; line-height:1.3; }
+#garden-note.arrive { animation:uncurl .32s both; }
+@keyframes uncurl { from {opacity:0;translate:0 7px;} to {opacity:1;translate:0 0;} }
+.calm #garden-note.arrive, .calm .wavelet i, .calm #rewards strong { animation:none; }
+@media (pointer:coarse) {
+  #nursery kbd { display:none; }
+  #nursery button, #skip { min-height:44px; }
+  #dock { max-width:412px; }
+}
+@media (max-width:1050px) {
+  .journal { top:auto; bottom:calc(var(--foot) + 68px); max-height:calc(100% - var(--foot) - 164px - env(safe-area-inset-top)); }
+  #game:has(#welcome:not([hidden])) .journal { max-height:calc(100% - var(--foot) - 190px - env(safe-area-inset-top)); }
+}
+@media (max-width:760px) {
+  #nursery { --foot:max(13px,env(safe-area-inset-bottom)); --edge:12px; font-size:13px; }
+  #dock { width:min(410px,calc(100vw - 18px)); }
+  #nursery kbd { display:none; }
+  #nursery button { gap:6px; padding:0 11px; }
+  #harvest { gap:5px; }
+  #harvest button { padding:0 10px; }
+  #nursery #hand .bundle-name { display:none; }
+  #harvest:has(#plant:not([hidden])) #pet span { display:none; }
+  #harvest:has(#plant:not([hidden])) #offer b { display:inline; }
+  #harvest #pet { min-width:44px; }
+  #harvest:has(#plant:not([hidden])) #offer {
+    position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%);
+  }
+  #plot-form { width:min(445px,calc(100% - 22px)); }
+  #plot-help { flex:1; }
+  #tools { right:max(12px,env(safe-area-inset-right)); top:max(12px,env(safe-area-inset-top)); gap:6px; }
+  #notices { left:12px; transform:none; width:calc(100% - 172px); justify-items:start; top:max(12px,env(safe-area-inset-top)); font-size:12px; }
+  #welcome { padding:4px 5px 4px 14px; gap:9px; border-radius:22px; }
+  #line { font-size:16px; }
+  #garden-note { padding:9px 14px; }
+  .journal { left:50%; transform:translateX(-50%); width:min(325px,calc(100% - 24px)); padding:11px 14px 13px; border-radius:21px; }
+  #nursery .journal .intro button { padding:0; }
+  .journal h2 { font-size:24px; }
+  .journal li { font-size:12px; gap:6px; }
+  .journal p { margin:0 0 9px; }
+}
+@media (max-width:1060px) {
+  #nursery #new-garden { top:max(12px,env(safe-area-inset-top)); padding:0 12px; }
+  #nursery #new-garden kbd { display:none; }
+}
+@media (min-width:526px) and (max-width:1060px), (max-height:500px) {
+  #nursery:has(#new-garden:not([hidden])) ~ #notices {
+    left:162px; width:calc(100% - 332px); transform:none; justify-items:center;
+  }
+}
+@media (max-width:525px) and (min-height:501px) {
+  #notices { top:max(65px,calc(env(safe-area-inset-top) + 53px)); width:calc(100% - 24px); justify-items:center; }
+  #game:has(#welcome:not([hidden])) .journal { max-height:calc(100% - var(--foot) - 216px - env(safe-area-inset-top)); }
+  #game #jump, #game #slide { bottom:max(16vh,calc(env(safe-area-inset-bottom) + 135px)); width:61px; height:61px; font-size:12px; }
+  #plot-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; padding:9px; border-radius:22px; }
+  #plot-help { grid-column:1/-1; text-align:center; padding:2px 4px; }
+}
+@media (max-width:455px) {
+  #dock { padding:4px; gap:1px; }
+  #dock button { padding:0 4px; }
+  #dock #shape { gap:5px; padding:0 12px; }
+  #dock svg, #dock #garden svg { width:19px; height:19px; }
+  #dock .mark { white-space:normal; line-height:1.07; text-wrap:balance; }
+  #friends { font-size:12.5px; }
+  #harvest { bottom:calc(var(--foot) + 62px); }
+  #harvest button { gap:4px; padding:0 9px; }
+  #nursery .pip { width:15px; height:15px; }
+  #harvest:has(#plant:not([hidden])) #pluck span { font-size:0; }
+  #harvest:has(#plant:not([hidden])) #pluck span::before { content:'Pick'; font-size:13px; }
+  #harvest:has(#plant:not([hidden])) #pluck .pip { display:none; }
+  #harvest #pet span { max-width:96px; line-height:1.1; text-wrap:balance; white-space:normal; }
+  #line { font-size:15px; }
+  #rewards span { font-size:11px; }
+}
+@media (max-width:365px) {
+  #nursery #friends { gap:4px; }
+  #friend-count { min-width:16px; padding:3px 4px; font-size:11px; }
+  #dock button { font-size:12px; }
+  #dock #shape { padding:0 9px; }
+  #harvest button { padding:0 8px; font-size:12px; }
+  #skip { padding:0 9px; }
+  #skip svg { display:none; }
+}
+@media (max-height:500px) {
+  #nursery { --foot:max(6px,env(safe-area-inset-bottom)); font-size:12px; }
+  #dock { max-width:368px; padding:3px; gap:2px; }
+  #nursery kbd, #nursery #hand .bundle-name { display:none; }
+  #dock button, #harvest button { padding:0 10px; min-height:40px; }
+  /* Keep the player visible between the two thumb zones. */
+  #harvest {
+    left:max(10px,env(safe-area-inset-left)); right:max(84px,calc(env(safe-area-inset-right) + 74px));
+    bottom:calc(var(--foot) + 55px); transform:none; gap:5px; justify-content:flex-start;
+  }
+  #harvest #pet { margin-left:auto; }
+  #harvest:has(#plant:not([hidden])) #pet span { display:inline; }
+  #harvest:has(#plant:not([hidden])) #offer b { display:none; }
+  #harvest:has(#plant:not([hidden])) #pluck { position:absolute; bottom:45px; left:0; }
+  #dock #shape { padding:0 15px; }
+  #nursery #plot-form { width:min(400px,calc(100% - 150px)); gap:5px; padding:5px; }
+  #nursery #plot-help { padding-left:7px; }
+  #welcome { padding:3px 4px 3px 12px; gap:9px; }
+  #line { font-size:15px; }
+  #garden-note { font-size:12px; padding:7px 12px; }
+  #game #jump, #game #slide { width:58px; height:58px; font-size:11px; bottom:max(14px,env(safe-area-inset-bottom)); right:max(15px,env(safe-area-inset-right)); margin:0; }
+  #game #slide { bottom:max(80px,calc(env(safe-area-inset-bottom) + 66px)); }
+  #game .journal, #game:has(#welcome:not([hidden])) .journal { bottom:calc(var(--foot) + 56px); top:auto; max-height:calc(100% - var(--foot) - 140px - env(safe-area-inset-top)); padding:7px 13px; }
+  .journal h2 { font-size:20px; }
+  #nursery .journal .intro button { min-height:35px; width:35px; }
+  .journal p, #friends-note, #nectar-note { font-size:12px; margin:0 0 5px; }
+  #nursery #trail { margin-top:5px; min-height:36px; }
+  .journal ul { padding-top:3px; }
+}
+@media (max-height:500px) and (min-width:526px) {
+  #harvest:has(#plant:not([hidden])) #offer { position:static; transform:none; }
+}
+@media (max-width:365px) {
+  #harvest:has(#offer:not([hidden])) #pet span { display:none; }
+  #harvest:has(#plant:not([hidden])) #offer b { display:inline; }
+  #harvest:has(#offer:not([hidden])) #pluck .pip { display:none; }
+}

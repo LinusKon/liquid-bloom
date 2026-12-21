@@ -1,0 +1,57 @@
+Liquid Bloom · Linus (LinusKon) · 2026
+https://github.com/LinusKon/liquid-bloom
+
+Code and media
+
+The MIT license below covers the original game code and shaders. It does not
+cover the cover image, logotype, icon, artwork, audio recordings or third-party
+work. The media files are provided for use with Liquid Bloom. No separate
+license to reuse them as standalone assets is granted here.
+
+The game draws its materials, geometry and lighting in real time. The cover
+was photographed in Rainbell Wood (world 76319) with the game's own camera
+rig and lettering. The music and much of the sound design run in Web Audio.
+
+Recordings made with fal (https://fal.ai/):
+- welcome.mp3: the voices of Bud and Willow, ElevenLabs v3.
+- lacquer.mp3: material sounds edited from Seedance 2.6 video soundtracks.
+- sounds/bell, bird, lamp, pearl, pet, plant, shape and stream (.mp3):
+  ElevenLabs Sound Effects v3 and material sound edits.
+
+References
+
+The flowing road in Linus's Pip & Pigment inspired the original landscape.
+https://github.com/LinusKon/pip-and-pigment
+
+Gökay Aydoğan's GLSL Studies and Shader Skills: marbling and optical studies.
+https://github.com/gokayfem/glsl-studies
+https://github.com/gokayfem/shader-skills
+
+Apekshik Panigrahi's AnyWater: waves, motion at the waterline and light through liquid.
+https://github.com/apekshik/anywater
+
+The references are not runtime dependencies. Three.js is distributed under
+its own MIT license. See licenses.md alongside this file in the built site
+for the complete third-party license text.
+
+MIT License
+
+Copyright (c) 2026 Linus (LinusKon)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
