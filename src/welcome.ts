@@ -109,7 +109,7 @@ export class Welcome {
       case 'glide': return tap ? 'Glide · 2 min' : 'Z · Glide for 2 min'
       case 'chime': return 'Play all eight lights'
       case 'roots':
-        if (this.garden.pickMode()==='find') return tap ? 'Find a bloom' : 'F · Find a bloom'
+        if (this.garden.pickMode()==='find') return 'Walk to the grey flower'
         if (this.garden.pickMode()!=='wake') return 'Explore · Choose a sleeping flower'
         return tap ? 'Wake bloom' : 'F · Wake bloom'
       case 'dry': case 'kin': case 'near': return tap ? 'Wake bloom' : 'F · Wake bloom'

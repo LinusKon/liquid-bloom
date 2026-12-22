@@ -2,6 +2,7 @@ import { CELL, cellOf, coastStart, foldStart, keyOf, OPAL_GROTTO, PETAL_DRIFT, T
 import { HONEYWOOD, PLOT_RADIUS, type Biome } from './habitat'
 import { home, Journal } from './journal'
 import { blooms } from './gifts'
+import { BUD } from './rill'
 import type { Springs } from './springs'
 import type { Walk } from './walk'
 import type { Float } from './world'
@@ -29,7 +30,7 @@ interface MenuEvents {
   cue: () => void
 }
 
-interface Bearing { x: number; z: number; name: string; radius: number; wood?: boolean; pond?: Float; bloom?: number }
+interface Bearing { x: number; z: number; name: string; radius: number; wood?: boolean; pond?: Float; bloom?: number; bud?: string }
 
 function bank(pond: Float): Bearing {
   return {x:pond.x,z:pond.z,name:'Newt Pond',radius:3.4,pond}
@@ -131,10 +132,14 @@ export class Menu {
   private readonly distance = element<HTMLElement>('distance')
   private readonly arrival = element<HTMLElement>('arrival')
   private goal?: Bearing
+  private seekFirst=false
+  private readonly flowerMark=element<HTMLButtonElement>('bloom-mark')
   private nextPond=0
   private marked?: Float
   private readonly mark=element('pond-mark')
   private readonly screen=new Vector3()
+  private markX=Infinity
+  private markY=Infinity
   private readonly help=element('step-free')
   private blocked=0
   private offerUntil=0
@@ -214,6 +219,8 @@ export class Menu {
   }
 
   firstWalk() {
+    // The introduction plays once. Its visual target survives Skip and a reload.
+    this.seekFirst=true
     if (this.welcomed) return false
     this.welcomed = true
     store(welcomeKey, true)
@@ -232,7 +239,7 @@ export class Menu {
     this.opener = null
     delete this.root.dataset.pane
     for (const tab of this.tabs) tab.setAttribute('aria-expanded', 'false')
-    this.enter.querySelector('span')!.textContent = paused ? 'Resume' : 'Start'
+    this.enter.querySelector('span')!.textContent = paused ? 'Resume' : this.walk.journal.visit ? 'Continue' : 'Start'
     this.cove.hidden = !away
     element('free-note').textContent=''
     this.seedNote.textContent = ''
@@ -319,7 +326,7 @@ export class Menu {
 
   private bud(place: NonNullable<Springs['sleeping']>): Bearing {
     const {x,y,z}=place.drinker
-    return {x,z,bloom:y,name:blooms[place.breed].name,radius:place.awake ? 4.8 : 8.3}
+    return {x,z,bloom:y,name:blooms[place.breed].name,radius:4.8,bud:place.awake ? undefined : place.site.id}
   }
 
   findBloom() {
@@ -327,7 +334,9 @@ export class Menu {
   }
 
   private guide(goal?: Bearing, turn=true) {
+    if (turn) this.seekFirst=false
     this.goal=goal
+    this.flowerMark.hidden=true
     this.marked=goal?.pond
     this.mark.hidden=true
     this.compass.hidden=!goal
@@ -335,7 +344,7 @@ export class Menu {
     this.lastRange=-1; this.lastTurn=Infinity; this.nextPond=0
     if (!goal) return
     const {feet}=this.walk
-    element('toward').textContent=goal.name
+    element('toward').textContent=goal.bud ? 'Grey '+goal.name : goal.name
     if (turn) this.events.face(bearing(goal.x-feet.x,goal.z-feet.z),goal.pond ? -.45 : -.12)
   }
 
@@ -348,17 +357,43 @@ export class Menu {
   // Point to the real wet surface, including in a landscape someone has
   // shaped. Keep the last few metres visible after the compass folds away.
   private waterMark() {
-    const {world,camera}=this.walk, pond=this.marked
+    const {world}=this.walk, pond=this.marked
     if (!pond) return
     if (!world.floats.has(pond) || (!this.goal && this.arrival.hidden)) {
       this.marked=undefined
       this.mark.hidden=true
       return
     }
-    const {x,y,z}=this.screen.set(pond.x,pond.level+.05,pond.z).sub(world.origin).project(camera)
-    const hide=z<0 || z>=1 || Math.abs(x)>1 || Math.abs(y)>1
-    if (hide!==this.mark.hidden) this.mark.hidden=hide
-    if (!hide) this.mark.style.transform='translate('+((1+x)*innerWidth*.5-23)+'px,'+((1-y)*innerHeight*.5-37)+'px)'
+    this.project(this.mark,pond.x,pond.level+.05,pond.z,23,37)
+  }
+
+  private project(mark: HTMLElement, u: number, h: number, v: number, dx: number, dy: number) {
+    const {world,camera}=this.walk
+    const {x,y,z}=this.screen.set(u,h,v).sub(world.origin).project(camera)
+    if (z<0 || z>=1 || Math.abs(x)>1 || Math.abs(y)>1) {
+      if (!mark.hidden) mark.hidden=true
+      return
+    }
+    const left=(1+x)*innerWidth*.5-dx, top=(1-y)*innerHeight*.5-dy
+    if (!mark.hidden && Math.abs(this.markX-left)<.2 && Math.abs(this.markY-top)<.2) return
+    if (mark.hidden) mark.hidden=false
+    this.markX=left; this.markY=top
+    mark.style.transform='translate('+left+'px,'+top+'px)'
+  }
+
+  private markBud(id: string) {
+    const bud=this.springs.places.get(id), mark=this.flowerMark
+    if (bud?.awake) return true
+    if (bud) {
+      const {x,y,z}=bud.drinker
+      this.project(mark,x,y+BUD,z,22,48)
+    } else if (!mark.hidden) mark.hidden=true
+    const ready=!!bud && bud===this.springs.thirsty
+    if (mark.disabled===ready) mark.disabled=!ready
+    // If the walker looks or steps away, bring back the direction and distance.
+    const hide=ready && !mark.hidden
+    if (this.compass.hidden!==hide) this.compass.hidden=hide
+    return false
   }
 
   // No forced relocation for somebody deliberately leaning against a wall.
@@ -379,6 +414,11 @@ export class Menu {
   // through the world even if we go around a cliff or cross a cell seam.
   orient() {
     const {feet,controls,time,world}=this.walk
+    if (this.seekFirst) {
+      const bud=this.springs.sleeping
+      if (this.walk.journal.awakened || this.springs.blooming) this.guide()
+      else if (bud?.site.id!==this.goal?.bud) this.guide(bud && this.bud(bud),false)
+    }
     let goal=this.goal, arrived=false
     this.footing()
     if (goal?.wood && time>=this.nextPond && Math.hypot(goal.x-feet.x,goal.z-feet.z)<23) {
@@ -393,10 +433,10 @@ export class Menu {
     }
     if (goal) {
       const dx=goal.x-feet.x, dz=goal.z-feet.z, d=Math.hypot(dx,dz)
-      arrived=d<goal.radius && (!goal.pond || Math.abs(feet.y-goal.pond.level)<2.5) &&
+      arrived=goal.bud ? this.markBud(goal.bud) : d<goal.radius && (!goal.pond || Math.abs(feet.y-goal.pond.level)<2.5) &&
         (goal.bloom===undefined || Math.abs(feet.y-goal.bloom)<7)
       if (arrived) this.guide()
-      else {
+      else if (!this.compass.hidden) {
         const angle=bearing(dx,dz)-controls.yaw
         if (Math.abs(this.lastTurn-angle)>.0025) {
           this.needle.style.transform='rotate('+angle+'rad)'

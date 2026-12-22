@@ -1,3 +1,4 @@
+import { Journal } from './journal'
 import { Menu } from './menu'
 import { Cove } from './view'
 import { Welcome } from './welcome'
@@ -16,6 +17,7 @@ function launch(gl: WebGL2RenderingContext) {
   const {controls,sound,studio} = walk
   controls.onUnlock=pause
   const syncMouse=()=>controls.syncLook(cove.garden.browsing)
+  const canListen=()=>controls.interactive && walk.motion.grounded && !studio.enabled && !cove.garden.browsing
   const welcome = new Welcome(walk,cove.garden,cove.springs)
   cove.garden.onMoment=(key,detail)=>welcome.notice(key,detail)
   const listen=document.querySelector<HTMLButtonElement>('#listen')!
@@ -50,7 +52,7 @@ function launch(gl: WebGL2RenderingContext) {
     if (controls.active) {
       const browsing=cove.garden.browsing
       controls.syncLook(browsing)
-      const disabled=!walk.motion.grounded || controls.travelling || studio.enabled || browsing
+      const disabled=!canListen()
       if (listen.disabled!==disabled) listen.disabled=disabled
       welcome.update(dt,narration ? sound.narration : undefined,browsing)
       menu.orient()
@@ -72,14 +74,27 @@ function launch(gl: WebGL2RenderingContext) {
     frame=requestAnimationFrame(animate)
   }
 
-  function start(replay=false) {
+  function start(entry: 'walk' | 'replay' | 'destination' = 'walk') {
     if (enter.disabled || controls.active || document.hidden) return
     controls.active=true
     game.classList.add('playing')
     overlay.inert=true
     tools.hidden=false
     sound.setActive(!muted)
-    if ((menu.firstWalk() && welcome.comments && !walk.journal.awakened && !walk.journal.collection.bag.length) || replay) welcome.begin()
+    const {journal}=walk
+    let introduce=entry==='replay'
+    if (!paused && entry!=='destination' && !journal.awakened && !journal.collection.bag.length) {
+      // The title looks across the bay. Its curtain hides the first hollow.
+      // Begin a brand-new walk on the stream bank, never move a saved walker.
+      const bud=cove.springs.sleeping
+      if (journal.seed===Journal.initialSeed && !journal.visit && bud?.site.id==='0,0') {
+        const x=bud.drinker.x+2, z=bud.drinker.z+5.7, facing=Math.atan2(-2,5.7)
+        // Keep the grey petals to the left of the walker, below the subtitles.
+        cove.travel({x,y:walk.world.groundAt(x,z),z,facing,yaw:facing+.26,pitch:innerHeight<=500 ? -.08 : -.35})
+      }
+      if (menu.firstWalk() && welcome.comments) introduce=true
+    }
+    if (introduce) welcome.begin()
     sound.cue('button',.66)
     canvas.focus({preventScroll:true})
     wakeTools()
@@ -97,13 +112,13 @@ function launch(gl: WebGL2RenderingContext) {
       const spot=walk.clearGround()
       if (!spot) return false
       cove.travel(spot)
-      start()
+      start('destination')
       welcome.end()
       return true
     },
     face(yaw,pitch) {
       controls.look(yaw,pitch)
-      start()
+      start('destination')
       welcome.end()
     },
     cue() { if (!muted) sound.feedback() },
@@ -111,7 +126,7 @@ function launch(gl: WebGL2RenderingContext) {
       if (lost) return
       welcome.leave()
       cove.travel()
-      start()
+      start('destination')
     },
     travel(seed) {
       const url=new URL(location.href)
@@ -139,7 +154,7 @@ function launch(gl: WebGL2RenderingContext) {
   cove.garden.onFindBloom=()=>menu.findBloom()
 
   function listenHere(resting: boolean) {
-    if (resting && (!controls.interactive || listen.disabled || studio.enabled || cove.garden.browsing)) return
+    if (resting && !canListen()) return
     controls.clear()
     controls.resting=resting
     syncMouse()
@@ -180,12 +195,7 @@ function launch(gl: WebGL2RenderingContext) {
   }
 
   enter.addEventListener('click',()=>start())
-  document.getElementById('replay')!.addEventListener('click',()=>start(true))
-  document.getElementById('menu-garden')!.addEventListener('click',()=>{
-    start()
-    welcome.end()
-    cove.garden.fromMenu()
-  })
+  document.getElementById('replay')!.addEventListener('click',()=>start('replay'))
   document.getElementById('pause')!.addEventListener('click',pause)
   listen.addEventListener('click',()=>listenHere(true))
   still.addEventListener('click',()=>listenHere(false))
