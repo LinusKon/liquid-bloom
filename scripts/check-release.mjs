@@ -318,9 +318,13 @@ async function play(browser, base, touch) {
       await page.fill('#seed-input', '76319')
       await Promise.all([page.waitForURL(base + '?seed=76319'), page.press('#seed-input', 'Enter')])
       await ready('Rainbell Wood')
+      // The new walk loads speech on its first frame. Finish the transfer
+      // before navigating back: WebKit reports an aborted fetch as a failure.
+      const voices = page.waitForResponse(/\/welcome-[\w-]+\.mp3$/)
       await choose('#enter')
       await page.keyboard.press('b')
       await see('#undo:disabled')
+      await (await voices).finished()
       await page.goto(base)
       await ready('Blossom Cove')
       await choose('#enter')
