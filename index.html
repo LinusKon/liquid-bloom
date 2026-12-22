@@ -209,7 +209,7 @@
               </g>
             </svg>
           </h1>
-          <p class="tagline">A walk through living paint.</p>
+          <p class="tagline">Bring colour back to sleeping flowers.</p>
         </div>
 
         <nav class="deck" aria-label="Menu">
@@ -228,7 +228,6 @@
             <span>Return to the cove</span>
           </button>
           <div class="tabs">
-            <button id="menu-garden" type="button"><span>Garden</span></button>
             <button type="button" data-pane="controls" aria-controls="pane-controls" aria-expanded="false">Controls</button>
             <button type="button" data-pane="settings" aria-controls="pane-settings" aria-expanded="false">Settings</button>
           </div>
@@ -335,8 +334,8 @@
               </dl>
               <h3>In the wild</h3>
               <dl class="bindings">
-                <div><dt><i>Garden</i></dt><dd>Walk to position the soil. Tap Grow here.</dd></div>
-                <div><dt><i>Wake</i></dt><dd>Tap Find a bloom, then Wake bloom near its roots. Drag from the drop to the flower. Wake one to start picking. Each bloom you wake gives you one little flower in the colour of its stream.</dd></div>
+                <div><dt><i>Wake</i></dt><dd>Tap the flower mark or Wake bloom. Drag from the drop to the flower. Wake one to start picking. Find a bloom points to the next one.</dd></div>
+                <div><dt><i>Grow garden</i></dt><dd>Walk to position the soil. Tap Grow here.</dd></div>
                 <div><dt><i>Bouquet</i></dt><dd>Tap to change flowers</dd></div>
                 <div><dt><i>Plant</i></dt><dd>Plant on the ring. Each find earns points once in your garden. A sleeping bloom’s little flower gives you a drop of nectar. Fill the garden for another drop.</dd></div>
                 <div><dt><i>Pet</i></dt><dd>Pet an animal for free. Petting alone won’t make a wild animal follow you.</dd></div>
@@ -400,6 +399,9 @@
       </div>
 
       <aside id="nursery" aria-label="Garden and wildlife">
+        <button type="button" id="bloom-mark" aria-label="Wake bloom" title="Wake bloom" tabindex="-1" disabled hidden>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><use href="#root-flower"/></svg>
+        </button>
         <div id="dock">
           <button type="button" id="garden" aria-keyshortcuts="G" aria-controls="garden-page plot-form" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#seedmark"/></svg>
@@ -485,7 +487,7 @@
           <button id="skip" aria-keyshortcuts="K" type="button" aria-label="Skip introduction">Skip<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 5 5 5-5 5m7-10 5 5-5 5"/></svg></button>
         </div>
         <output id="garden-note" role="status" aria-live="polite" hidden></output>
-        <button type="button" id="compass" title="Put the compass away" aria-label="Put the compass away" hidden>
+        <button type="button" id="compass" title="Put the compass away" aria-label="Put the compass away" aria-describedby="toward distance" hidden>
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="15" opacity=".55"/>
             <g id="needle"><path d="M16 3 12 18 16 16 20 18Z" fill="currentColor"/><path d="m12 18 4 10 4-10"/></g>
@@ -515,7 +517,7 @@
       </button>
       <div id="channel-marks" aria-hidden="true" hidden>
         <svg id="channel-start" viewBox="0 0 32 32"><path d="M16 4c-2 4-8 11-8 16a8 8 0 0 0 16 0c0-5-6-12-8-16Z"/><path d="M11 20q0 3 3 4" fill="none" stroke="#198597" stroke-width="2" stroke-linecap="round"/></svg>
-        <svg id="channel-end" viewBox="0 0 32 32"><path d="M13 12 C5 1 26 1 19 12 C28 2 34 21 21 18 C34 22 15 35 16 21 C17 35 -2 22 11 18 C-2 22 4 2 13 12Z"/><circle cx="16" cy="16" r="3.25" fill="#ee9e3a"/></svg>
+        <svg id="channel-end" viewBox="0 0 32 32"><g id="root-flower"><path d="M13 12 C5 1 26 1 19 12 C28 2 34 21 21 18 C34 22 15 35 16 21 C17 35 -2 22 11 18 C-2 22 4 2 13 12Z"/><circle cx="16" cy="16" r="3.25" fill="#ee9e3a"/></g></svg>
       </div>
       <section id="studio" aria-label="Dig a channel" hidden>
         <div id="hint" role="status"></div>

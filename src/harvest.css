@@ -8,7 +8,6 @@
 #nursery { inset:0; }
 #welcome:not([hidden]) ~ #garden-note.advice { display:none; }
 #game:has(#welcome:not([hidden])) #studio[data-channel] #hint { visibility:hidden; }
-#game.travelling #menu-garden { display:none; }
 #game:not(.playing) :is(#nursery,#notices), #bay.shaping ~ #nursery,
 #bay.shaping ~ #notices #garden-note, #game.travelling :is(#nursery,#jump,#slide,#garden-note) { display:none; }
 #nursery button, #skip {
@@ -82,6 +81,20 @@
   border-radius:70% 12% 70% 54%; transform:rotate(-45deg);
   background:radial-gradient(ellipse at 46% 25%,#fff 3%,#8effdf 28%,#33c2d6 63%,#996bee);
 }
+#nursery #bloom-mark {
+  position:absolute; top:0; left:0; width:44px; height:44px; padding:0;
+  color:#fff9e9; border:1.5px solid currentColor; background:#1a1231e6;
+  box-shadow:0 0 0 4px #1b152c59,0 4px 16px #180b389c;
+}
+#bloom-mark svg { width:29px; height:29px; stroke:none; fill:currentColor; }
+#bloom-mark::after {
+  content:''; position:absolute; top:100%; border:5px solid transparent; border-top-color:currentColor;
+}
+#nursery #bloom-mark:disabled { pointer-events:none; }
+#nursery:has(.journal:not([hidden]),#plot-form:not([hidden]),#portrait:not([hidden])) #bloom-mark { display:none; }
+#harvest #pluck[data-action=wake] { background:#bcffed; color:#16203c; --tone:#2f4458; font-weight:650; }
+#harvest #pluck[data-action=wake] kbd, #dock #garden.homecoming kbd { color:inherit; border-color:#16203c52; }
+#nursery:has(#pluck[data-action=wake],.homecoming) #shape { color:var(--ivory); background:#ffffff13; }
 #harvest #pluck[data-action=take] { --tone:#ffe58a; border-color:var(--tone); }
 #dock #garden.homecoming { background:#ffe7a7; color:#27162b; }
 .flower-label { text-align:left; }

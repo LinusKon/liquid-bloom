@@ -8,6 +8,8 @@ I kept getting distracted by the paint under the wheels in [Pip & Pigment](https
 
 Guide a stream of paint to a sleeping flower. Jump by a Gravity Flower to float above the valley. Take a cutting back to your garden, share its nectar with an animal and see where the two of you end up. There's no finish line.
 
+**Start** puts you beside a grey Echo Orchid in Blossom Cove. Press **F** or tap **Wake bloom**. Drag from the drop in the stream to the flower. If you walk away, the compass points to a sleeping bloom. **Continue** keeps your saved spot.
+
 ## Explore on foot
 
 Every world has all 13 biomes. From Blossom Cove, try the woods to the east, the falls to the west or the floating petals to the south. Open **Explore** and choose a direction. The needle points to the nearest place of that kind; it doesn't move you. **Your places** points back to your gardens and the things you've built.
@@ -31,14 +33,14 @@ For smooth play, turn on graphics acceleration in your browser. If WebGL runs on
 | Sprint, slide, jump | Hold Shift, press Z while running, Space to jump | Push further, then tap Slide or Jump |
 | Ride a stream | Stand in the current and press Z. Steer, brake or jump out | Stand in the current and tap Ride |
 | Stir the paint | Hold E or hold the pointer still | Hold a finger still |
-| Wake a sleeping bloom | F to find one. Walk over, press F again and drag from the drop to the flower | Find a bloom, then Wake bloom. Drag between the two marks |
+| Wake a sleeping bloom | Press F by its roots. Further away, F points you towards one. Drag from the drop to the flower | Tap Wake bloom or the flower mark. Drag from the drop to the flower |
 | Dig a channel or pond | B to dig. Drag on the ground or click in a stream. Right-drag to look | Tap Dig, drag with one finger. Two fingers to look |
 | Undo or redo a channel | Z or Shift + Z while digging | Curved arrows in Dig |
 | Step free of an obstacle | U when offered, or Esc → Controls → Stuck? | Tap Step free or open Controls |
-| Choose a garden site | G, walk to position it, G to confirm | Garden, then Grow here |
+| Choose a garden site | G, walk to position it, G to confirm | Grow garden, then Grow here |
 | Pick, switch, plant | F, Q, R | Pick, bouquet, Plant |
 | Pet, offer nectar, visit a friend | T, Y, C | Pet, Give nectar, Friends |
-| Return to a garden | G | Garden |
+| Return to a garden | G | Go to garden |
 | Listen, mute, pause | L, M, Esc | Leaf, speaker, pause |
 
 A pearl of paint opens a grey bud only briefly. Dig a channel to its roots and you can walk right up the leaves. What the flower can't hold spills on towards the next bud. Undo a channel and the hollow may go grey again. A single scoop in a stream can make a pond. Wait by the water for a tide newt.

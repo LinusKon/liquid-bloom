@@ -49,7 +49,6 @@ export class Garden {
   private readonly page=element('garden-page')
   private readonly friendsPage=element('friends-page')
   private readonly friends=button('friends')
-  private readonly shortcut=button('menu-garden').querySelector('span')!
   private friendCount=-1
   private stock=-1
   private readonly art=element('garden-note')
@@ -196,9 +195,7 @@ export class Garden {
     const {plot,points,canExpand,bag}=this.walk.journal.collection
     const carrying=bag.length && bearsNectar(bag[0].kind) && !bag[0].awarded
     this.extra.hidden=!canExpand
-    this.shortcut.textContent=plot ? 'My gardens' : 'Garden'
-    this.mark.textContent=plot && this.near ? `Garden · ${plot.count}/${CAPACITY}` :
-      carrying ? plot ? 'Go to garden' : 'Grow garden' : this.shortcut.textContent
+    this.mark.textContent=!plot ? 'Grow garden' : this.near ? `Garden · ${plot.count}/${CAPACITY}` : 'Go to garden'
     this.garden.classList.toggle('homecoming',!!carrying && !this.near)
     this.garden.title=!plot ? 'Choose a spot for your garden (G)' : this.near
       ? `Garden ${plot.order} · ${plot.count} of ${CAPACITY} planted · ${points} pts (G)` : `Return to Garden ${plot.order} (G)`
@@ -252,7 +249,7 @@ export class Garden {
     const {collection}=this.walk.journal
     const {x,z}=this.center
     if (collection.plotAt(x,z,apron*2+.5)) return 'Walk a little further from your other garden'
-    if (world.rootedAt(x,z,PLOT_RADIUS+1.4)) return 'Leave the bloom and its spring some room'
+    if (world.rootedAt(x,z,PLOT_RADIUS+1.4)) return 'Step back or turn away from the roots'
     if (collection.onSite(x,z)>CAPACITY) return 'Choose a spot with fewer planted flowers'
     for (let i=0;i<13;i++) {
       const angle=i*Math.PI/6, r=i===12 ? 0 : PLOT_RADIUS
@@ -311,12 +308,6 @@ export class Garden {
     if (first || collection.canExpand && collection.plot?.count===CAPACITY && this.onMoment?.('full',label)) {
       this.art.hidden=true
     } else this.message(label+'. Give a drop to a wild animal to make a friend.',5.2,true)
-  }
-
-  fromMenu() {
-    if (!this.walk.controls.interactive) return
-    this.close()
-    this.goGarden()
   }
 
   private chooseSite() {
@@ -452,9 +443,9 @@ export class Garden {
     }
     // Resolve again for back-to-back inputs; a flower can only be removed once.
     field.update(walk,true)
-    if (action==='pluck') {
+    if (action==='pluck' || action==='bloom-mark') {
       if (!walk.motion.grounded || walk.motion.sliding) return
-      const mode=this.pickMode()
+      const mode=action==='bloom-mark' ? 'wake' : this.pickMode()
       if (mode==='find') { this.onFindBloom?.(); return }
       if (mode==='wake') {
         controls.clear()

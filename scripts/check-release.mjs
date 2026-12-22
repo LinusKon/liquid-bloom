@@ -167,6 +167,7 @@ async function play(browser, base, touch) {
     const response = await page.goto(base + (touch ? '?seed=48216' : ''))
     await ready(touch ? 'Honeywood' : 'Blossom Cove')
     if (!touch) await card(page, response, base)
+    assert.equal(await page.locator('#menu').getByRole('button', { name: /garden/i }).count(), 0, 'Garden is a second start button')
     await shot('start')
     const intro = '#game.playing #skip[aria-label="Skip introduction"]'
     const result = await page.evaluateHandle(() => {
@@ -193,6 +194,15 @@ async function play(browser, base, touch) {
     assert((await result.jsonValue()).skipped, `${mode}: missed the Skip button`)
     await result.dispose()
     await see('#garden')
+    assert(await page.locator('#plot-form').isHidden(), 'Starting a walk opened a garden preview')
+    if (touch) {
+      await see('#compass')
+      assert.match(await page.textContent('#toward'), /Gravity Flower/, 'Skipping speech lost the first bearing')
+    } else {
+      await see('#pluck[data-action=wake]')
+      await see('#bloom-mark:enabled')
+      await aim(page, '#bloom-mark')
+    }
     const started = audio && await audioTime()
     await livePicture(page, mode)
     await shot('play')
@@ -239,12 +249,11 @@ async function play(browser, base, touch) {
       await shot('landscape')
       await choose('#finish')
       await choose('#pause')
-      assert.equal(await page.textContent('#menu-garden span'), 'My gardens')
       await page.reload()
       await ready('Honeywood')
-      assert.equal(await page.textContent('#menu-garden span'), 'My gardens')
       await choose('#enter')
       await see('#garden[title*="1 of 8"]')
+      assert(await page.locator('#compass').isHidden(), 'Restarted the first walk after earning nectar')
       assert.equal(await page.getAttribute('#garden', 'title'), garden, 'Garden score changed on reload')
       await see('#nectar-count')
       assert.equal(await page.textContent('#nectar-count'),'1', 'The first nectar did not survive reload')
@@ -260,6 +269,9 @@ async function play(browser, base, touch) {
       assert.match(await page.textContent('#toward'), /Blossom Cove/)
       assert.equal(await page.getAttribute('#garden', 'title'), garden, 'Choosing a place lost the garden')
     } else {
+      await page.keyboard.press('f')
+      await see('#channel-end')
+      await choose('#finish')
       await page.keyboard.press('m')
       await see('#tools .sound[aria-pressed="false"]')
       await page.keyboard.press('m')
