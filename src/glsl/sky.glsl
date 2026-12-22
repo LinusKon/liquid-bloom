@@ -40,12 +40,24 @@ void main() {
     vec4 veil=lattice(wind);
     float wisp=.64*veil.a+.39*gust.b+.16*lattice(wind*vec2(2.3,4.1)).g;
     float silk=.28*smoothstep(.08,.32,wisp)+.24*smoothstep(.238,.27,wisp);
-    color=mix(color,vec3(1.57,.646,.72)+warmth*vec3(.45,.16,-.24),silk*smoothstep(.1,.42,h));
+    vec3 high=vec3(1.57,.646,.72)+warmth*vec3(.45,.16,-.24);
+    high=mix(high,vec3(.7,1.,1.16),uDusk.x);
+    color=mix(color,mix(high,vec3(.146,.083,.372),uDusk.z),silk*smoothstep(.1,.42,h));
+    if (uDusk.z>.32) {
+        // Fixed sky, no longitude seam. Fine points become visible over
+        // the violet lagoons; lower cloud banks still pass in front.
+        vec2 place=59.*d.xz/(1.+h);
+        vec3 dotInk=n4(floor(place)*3.371).rgb;
+        vec2 delta=fract(place)-.5-.31*dotInk.xy;
+        float size=.0011+.58*sq(59.*pixel);
+        float stars=.0031/size*exp(-dot(delta,delta)/size)*smoothstep(.19,.53,dotInk.b);
+        color+=stars*vec3(1.32,1.28,1.61)*smoothstep(.03,.32,h)*smoothstep(.32,.87,uDusk.z);
+    }
 
     float radius=length(d-SUN);
     float sun=1.-smoothstep(.053-pixel,.053+pixel,radius);
-    color+=vec3(2.42,1.32,.38)*exp(-17.*radius);
-    color+=sun*vec3(6.2,5.35,2.92)*(1.-.24*sat(sq(radius/.053)));
+    color+=mix(vec3(2.42,1.32,.38),vec3(.68,.79,1.68),uDusk.z)*exp(-17.*radius);
+    color+=sun*mix(vec3(6.2,5.35,2.92),vec3(1.67,2.,3.4),uDusk.z)*(1.-.24*sat(sq(radius/.053)));
 
     if (h>.025 && h<.91) {
         // Polar noise has no longitude seam. Two adjacent columns suffice:
@@ -76,8 +88,10 @@ void main() {
         vec3 peach=mix(vec3(1.61,.646,.72),vec3(2.17,.86,.318),warmth);
         shadow=mix(shadow,vec3(.075,.26,.33),.78*uDusk.x);
         shadow=mix(shadow,vec3(.115,.056,.32),.87*uDusk.z);
-        pink=mix(pink,vec3(.82,.55,.52),uDusk.x*.65);
-        pink=mix(pink,vec3(.66,.091,.288),uDusk.z*.73);
+        pink=mix(pink,vec3(.34,.63,.84),uDusk.x);
+        pink=mix(pink,vec3(.184,.048,.318),uDusk.z);
+        peach=mix(peach,vec3(1.,1.26,1.12),uDusk.x);
+        peach=mix(peach,vec3(.39,.242,.626),uDusk.z);
         vec3 bankColor=mix(shadow,pink,blush);
         bankColor=mix(bankColor,peach,cap*(.57+.35*smoothstep(.22,.86,facing)));
         bankColor*=1.-cavity*(.075+.24*(1.-cap))*vec3(.96,.89,.51);
@@ -90,7 +104,7 @@ void main() {
         float rim=lining*(.22+.78*smoothstep(-.34,.65,cut));
         rim+=.42*(1.-smoothstep(.012,.084,abs(cut-.38)))*sat(.46+curl.x);
         bankColor+=vec3(1.33,.69,.295)*rim*(.49+.82*warmth);
-        color=mix(color,bankColor,density);
+        color=mix(color,bankColor*(1.-.53*uDusk.z),density);
     }
     gl_FragColor=vec4(color,1.);
 }

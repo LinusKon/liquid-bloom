@@ -3,13 +3,13 @@ import {
   InterleavedBufferAttribute, LinearFilter, Matrix4, Mesh, RGFormat, ShaderMaterial, Sphere, Vector3,
   type IUniform, type PerspectiveCamera, type Scene, type Vector4,
 } from 'three'
-import { species as catalog, type Flower, type Sap } from './collection'
+import { bearsNectar, riverFlowers, species as catalog, type Flower, type Sap } from './collection'
 import { Corolla } from './flower'
 import { TAU, type Ink, type Point } from './sculpt'
 import vertexShader from './glsl/flora.vert.glsl?raw'
 import fragmentShader from './glsl/flora.frag.glsl?raw'
 
-const { sin, cos, PI, pow, max, min, sqrt, exp } = Math
+const { sin, cos, PI, pow, max, min, sqrt, exp, abs } = Math
 const stem: Ink = [0,0,0,0]
 // Ink: organ, phase, gilding (negative for the dark seed coat), species.
 // Use the same curves at both distances; only the number of samples changes.
@@ -663,6 +663,93 @@ class Specimen extends Corolla {
     }
   }
 
+  private echoOrchid(head: Point) {
+    for (let i=0;i<4;i++) {
+      const lip=i&1, a=i*PI/2
+      this.blade(this.fine ? 9 : 5,this.fine ? 12 : 6,[2,i,0,0],(u,v)=>{
+        const f=2*v-1, fan=u*u*(1-cos(PI*f)), flank=f*f
+        const t=a+f*(lip ? .61 : 1.04)*(.27+.73*sin(2.43*u+.58))**.62
+        const r=.027+u*(.48-(lip ? .16 : .091)*flank)+(lip ? .036 : .071)*fan
+        const fold=lip ? -.14*flank : .17*flank+.098*(i ? -f : f)
+        const y=head[1]+u*(.26+fold)+.024*fan*sin(3*PI*f)
+        return [r*cos(t),y,r*sin(t)]
+      },head)
+      if (lip) this.blade(this.fine ? 7 : 4,this.fine ? 8 : 4,[2,i,.29,0],(u,v)=>{
+        const f=2*v-1, wave=sin(PI*u), t=a+.66*f*(.52+.48*wave)
+        const r=.027+.34*u-.11*u**4*cos(TAU*f)
+        const h=.19*u+.084*wave+.095*u*f*f-.072*u**4
+        return [r*cos(t),head[1]+h,r*sin(t)]
+      },head)
+    }
+  }
+
+  private sailLily(head: Point) {
+    for (let i=0;i<5;i++) {
+      const a=i*TAU/5
+      this.blade(this.fine ? 10 : 5,this.fine ? 8 : 4,[2,i,0,0],(u,v)=>{
+        const f=2*v-1, w=1.16*(1.012-u*u)**.66
+        const t=a+w*(f<0 ? f : .23*f), r=.037+.64*u*(1-.19*f*f)
+        const h=.104*u+.038*sin(PI*u)+w*u*(.24*f*f+.084*f+.054*sin(PI*f))
+        return [r*cos(t),head[1]+h,r*sin(t)]
+      },head)
+    }
+  }
+
+  private charmBells(head: Point) {
+    for (let i=0;i<8;i++) {
+      const a=i*TAU/8, c=cos(a), s=sin(a), h=head[1]+(i&1 ? .31 : .41)
+      const joint: Point=[.42*c,h,.42*s]
+      this.strand([head,[.23*c,h+.04,.23*s],joint],[.042,.019,.028],stem,this.fine ? 7 : 4,4)
+      this.hub=joint
+      const length=i&1 ? .25 : .31
+      this.patch(this.fine ? 8 : 5,this.fine ? 16 : 8,[3,i,0,0],(u,v)=>{
+        const theta=TAU*v, pleat=cos(4*theta), lip=u**4
+        const w=(.023+.054*sin(u*PI)**.6+.108*lip)*(1+.084*pleat)
+        const drop=length*(u+.086*lip*pleat), front=w*cos(theta), side=w*sin(theta)
+        const r=.42+.6*drop+.8*front
+        return [r*c-side*s,h-.8*drop+.6*front,r*s+side*c]
+      },true)
+      const r=.42+.69*length
+      const tip: Point=[r*c,h-.92*length,r*s]
+      this.strand([joint,tip],[.009,.012],[4,i,.87,0],2,3)
+      this.drop(tip,.034,.048,1,.37)
+    }
+    this.hub=head
+  }
+
+  // The little bloom has the same number of petals as its mother. A
+  // single drop of nectar hangs above the cup between the stamens.
+  private riverFlower(kind: number) {
+    const prism=kind===riverFlowers.prism, air=kind===riverFlowers.air
+    const glide=kind===riverFlowers.glide, chime=kind===riverFlowers.chime
+    const count=prism ? 3 : air ? 9 : 6, y=air || glide ? .86 : .7
+    const head: Point=[0,y,0]
+    this.hub=head
+    this.stalk([[0,-.14,0],[-.048,.26,-.037],[.028,.57,.01],head],.035)
+    if (kind===riverFlowers.echo) this.echoOrchid(head)
+    else if (glide) this.sailLily(head)
+    else if (chime) this.charmBells(head)
+    else for (let i=0;i<count;i++) {
+      const a=TAU*i/count
+      this.blade(this.fine ? 10 : 5,this.fine ? 8 : 4,[2,i,0,0],(u,v)=>{
+        const f=2*v-1, roll=sin(u*PI), flank=f*f
+        const width=prism ? .36*(.14+roll)**.6 : air ? .124*(.07+roll)**.67 : .214*(.13+sin(2.2*u))
+        const t=a+(air ? .57 : .18)*u, fold=air ? .023*flank : .094*flank
+        const side=f*width, reach=prism ? .51*u : air ? .59*u : .35*sin(u*1.96)
+        const r=.047+reach-fold*roll+.04*roll*(1-flank)
+        const h=prism ? .34*u*u+.11*roll*abs(f) : air ? .31*roll*u-.056*u+.095*side :
+          u*(.2+.24*u+.033*cos(i*PI))+u**4*(.054*cos(f*PI)-.031*cos(f*TAU))
+        return [r*cos(t)-side*sin(t),y+h+fold*roll,r*sin(t)+side*cos(t)]
+      },head)
+      const a2=a+.42*TAU/count, x=cos(a2), z=sin(a2), r=air ? .29 : .196
+      const tip: Point=[r*x,y+(air ? .485 : .444)+.055*sin(i*2.4),r*z]
+      this.strand([head,[.149*x,y+.17,.149*z],tip],[.016,.007],[4,i,.82,0],this.fine ? 5 : 3,3)
+      this.drop(tip,.025,.051)
+    }
+    this.drop([0,y+.07,0],.127,.077,-1)
+    this.drop([0,y+(glide ? .26 : air || kind===riverFlowers.echo ? .36 : .535),0],.113,.171,1,.56)
+  }
+
   grow(species: number) {
     if (species!==8) this.leaves(species)
     switch (species) {
@@ -691,9 +778,15 @@ class Specimen extends Corolla {
       case 22: this.rainParasol(); break
       case 23: this.pearlCradle(); break
       case 24: this.phoenixBud(); break
+      case riverFlowers.tulip:
+      case riverFlowers.prism:
+      case riverFlowers.air:
+      case riverFlowers.echo:
+      case riverFlowers.glide:
+      case riverFlowers.chime: this.riverFlower(species); break
     }
     // Glints share the instance and depth buffer, and face each camera.
-    if (catalog[species].tier===3) for (let i=0;i<9;i++) {
+    if (catalog[species].tier===3 || bearsNectar(species)) for (let i=0;i<9;i++) {
       const a=i*2.4
       this.patch(1,1,[5,i/9,0,0],()=>[.54*cos(a),1.1,.54*sin(a)])
     }

@@ -1,41 +1,91 @@
 import {
-  BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry,
+  BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry,
   InterleavedBuffer, InterleavedBufferAttribute, Mesh, PlaneGeometry, ShaderMaterial, Vector3,
-  type BufferAttribute, type IUniform, type Scene,
+  type IUniform, type Scene,
 } from 'three'
 import { Sculpture, TAU, type Ink, type Point } from './sculpt'
 import type { Animal } from './wildlife'
 import type { Walk } from './walk'
 import ink from './glsl/ink.glsl?raw'
 import vertex from './glsl/critter.vert.glsl?raw'
+import coatInk from './glsl/coat.glsl?raw'
 import fragment from './glsl/critter.frag.glsl?raw'
 
 const { sin,cos,PI,max,min,hypot,abs,exp,sqrt }=Math
 
-// Head pivot Y/Z, crown, waist radius, withers, rump length. The weight
-// sits *under* the waist, with the chin resting on the high end of the bib.
+// Head pivot Y/Z, crown, upper leg attachment height.
 const rigs=[
-  [.826,.406,1.58,.526,.929,.583],
-  [.927,.403,1.41,.574,.989,.628],
-  [.681,.424,1.12,.519,.835,.622],
-  [.862,.413,1.25,.529,.938,.572],
-  [.824,.402,1.27,.526,.978,.562],
-  [.849,.411,1.33,.521,.924,.568],
-  [.917,.398,1.43,.488,.937,.551],
-  [.903,.397,1.26,.586,.963,.618],
+  [.801,.377,1.63,.544],
+  [.903,.537,1.43,.547],
+  [.397,.554,.811,.235],
+  [.961,.497,1.35,.584],
+  [.684,.482,1.107,.452],
+  [1.048,.483,1.55,.647],
+  [.931,.454,1.43,.563],
+  [.752,.516,1.32,.515],
+  [1.029,.126,1.51,.402],
+  [.648,.563,1.036,.416],
+  [.477,.501,1.163,.332],
+  [.918,.531,1.637,.603],
+]
+
+// Stations from brisket to rump: Z, half breadth, spine and belly heights.
+// Round cross sections hang between two independent contours; a low chest
+// needn't drag the loin down, or a high hip turn into a second shoulder.
+const ribs=[
+  // Hare: a narrow front rising out of an almost seated pair of haunches.
+  [[.528,0,.503,.503],[.476,.201,.713,.271],[.342,.293,.798,.139],[.151,.362,.838,.109],
+    [-.079,.432,.94,.086],[-.298,.462,.963,.079],[-.491,.357,.858,.113],[-.608,.198,.696,.227],[-.648,0,.453,.453]],
+  // Fox: a deep ruff, tucked flanks and a high, narrow saddle.
+  [[.661,0,.648,.648],[.589,.206,.835,.356],[.407,.342,.938,.184],[.208,.371,.873,.158],
+    [-.045,.338,.819,.208],[-.247,.318,.827,.269],[-.426,.334,.853,.222],[-.614,.227,.751,.302],[-.696,0,.554,.554]],
+  // Newt: wide, almost flat over the feet; taper into the tail keel.
+  [[.657,0,.296,.296],[.582,.214,.411,.154],[.392,.33,.468,.068],[.17,.372,.493,.023],
+    [-.059,.359,.472,.012],[-.316,.319,.421,.037],[-.527,.257,.366,.066],[-.691,.164,.309,.095],[-.811,0,.194,.194]],
+  // Pup: high nape, forward weight, round but distinctly longer than tall.
+  [[.645,0,.604,.604],[.578,.236,.877,.301],[.406,.377,.971,.144],[.172,.436,.924,.108],
+    [-.061,.424,.861,.136],[-.269,.386,.859,.178],[-.459,.373,.854,.143],[-.603,.259,.734,.249],[-.675,0,.509,.509]],
+  // Ringtail: squat shoulders, very little daylight under the belly.
+  [[.602,0,.389,.389],[.514,.334,.655,.139],[.327,.486,.792,.061],[.075,.549,.867,.037],
+    [-.147,.555,.889,.035],[-.33,.517,.832,.04],[-.483,.433,.724,.076],[-.575,.248,.621,.169],[-.618,0,.394,.394]],
+  // Fawn: long legs and a raised neck above a light, arched ribcage.
+  [[.612,0,.738,.738],[.536,.181,.982,.472],[.385,.293,1.071,.299],[.196,.369,.943,.249],
+    [-.047,.371,.879,.268],[-.265,.344,.904,.332],[-.429,.332,.908,.301],[-.574,.21,.82,.384],[-.626,0,.614,.614]],
+  // Lamb: level, softly squared under the fleece.
+  [[.571,0,.588,.588],[.48,.254,.827,.314],[.317,.388,.935,.234],[.119,.435,.916,.209],
+    [-.104,.448,.918,.205],[-.311,.439,.923,.215],[-.484,.354,.885,.251],[-.576,.208,.765,.332],[-.613,0,.561,.561]],
+  // Kitten: low shoulders, a lifted arch and a high tail socket.
+  [[.622,0,.471,.471],[.545,.203,.669,.231],[.385,.362,.794,.128],[.172,.418,.77,.113],
+    [-.047,.412,.799,.127],[-.267,.408,.881,.176],[-.432,.416,.907,.14],[-.589,.274,.803,.222],[-.65,0,.52,.52]],
+  // Puffin: upright pear balanced over two webbed feet.
+  [[.456,0,.545,.545],[.421,.184,.788,.298],[.307,.325,.948,.171],[.143,.404,1.055,.11],
+    [-.034,.426,1.037,.087],[-.19,.396,.937,.108],[-.342,.316,.761,.156],[-.456,.185,.563,.219],[-.508,0,.357,.357]],
+  // Otter: low, long through the waist with a thick tail root.
+  [[.713,0,.462,.462],[.604,.193,.667,.185],[.41,.33,.738,.084],[.164,.368,.704,.062],
+    [-.117,.352,.674,.067],[-.329,.354,.666,.103],[-.559,.287,.583,.13],[-.736,.19,.458,.173],[-.843,0,.31,.31]],
+  // Hoglet: the spines grow out of a single round mantle.
+  [[.548,0,.401,.401],[.482,.216,.61,.163],[.317,.343,.792,.089],[.12,.431,.903,.059],
+    [-.091,.46,.927,.048],[-.286,.425,.873,.061],[-.466,.335,.757,.113],[-.576,.193,.622,.213],[-.629,0,.412,.412]],
+  // Capybara: a deep, level barrel and a nearly vertical rump.
+  [[.694,0,.57,.57],[.61,.278,.927,.244],[.453,.401,1.043,.139],[.191,.468,.979,.101],
+    [-.098,.496,.985,.108],[-.374,.493,1.029,.132],[-.593,.427,.967,.154],[-.714,.287,.864,.261],[-.777,0,.558,.558]],
 ]
 
 // Half width, height, depth, length of nose bridge, width of snout,
 // y of nose, eye spacing (half), width and height of the eye opening.
 const faces=[
   [.227,.236,.197,.094,.108,-.056,.119,.031,.04],
-  [.297,.253,.229,.103,.114,-.045,.124,.036,.037],
-  [.308,.168,.218,.067,.219,-.009,.152,.031,.035],
-  [.249,.242,.216,.103,.128,-.045,.119,.042,.044],
-  [.264,.211,.201,.099,.104,-.046,.106,.035,.035],
+  [.276,.227,.232,.154,.102,-.047,.124,.036,.037],
+  [.32,.158,.235,.067,.219,-.009,.152,.031,.035],
+  [.27,.252,.222,.127,.139,-.059,.124,.042,.044],
+  [.291,.224,.214,.099,.104,-.046,.106,.035,.035],
   [.253,.227,.201,.111,.103,-.049,.134,.035,.036],
   [.184,.223,.184,.135,.092,-.071,.118,.034,.035],
   [.293,.247,.232,.062,.106,-.032,.119,.039,.038],
+  [.354,.319,.321,.017,.134,-.061,.159,.045,.051],
+  [.336,.264,.242,.097,.148,-.045,.148,.041,.043],
+  [.311,.225,.207,.196,.102,-.063,.125,.036,.041],
+  [.351,.302,.284,.151,.19,-.068,.204,.036,.026],
 ]
 
 type Path=(u:number)=>Point
@@ -92,11 +142,14 @@ function guardHairs(mesh:BufferGeometry,kind:number) {
   const ink=mesh.getAttribute('ink'), uv=mesh.getAttribute('uv'), indices=mesh.index!
   const a=new Vector3(), b=new Vector3(), c=new Vector3(), n=new Vector3()
   const root=new Vector3(), tip=new Vector3(), width=new Vector3(), flow=new Vector3()
-  const density=kind===6 ? 1870 : 3370
+  const density=kind>=8 ? 1700 : kind===6 ? 1870 : 3370
   const [hy,hz]=rigs[kind], [, , , , ,ny,eye,ew,eh]=faces[kind]
   let seed=931+kind, cursor=0
   const rng=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/4294967296
-  const data=new Float32Array(3*12*(kind===6 ? 24500 : 32000))
+  const vertices=3*(kind>=8 ? 16000 : kind===6 ? 24500 : 32000)
+  // Ink on a pelt is four signed joint/mark IDs, not the continuous dye
+  // of a landscape. Keep every sample and normal at their original precision.
+  const data=new Float32Array(vertices*8), ids=new Int8Array(vertices*4)
   // Scatter over the whole pelt before filling in between. Dense ruffs
   // must not exhaust the strand budget before reaching the last tail tip.
   for (let pass=0;pass<8;pass++) for (let i=pass*3;i<indices.count && cursor<data.length;i+=24) {
@@ -104,7 +157,8 @@ function guardHairs(mesh:BufferGeometry,kind:number) {
     const part=ink.getX(j), detail=ink.getZ(j)
     if (!(part===0 || part===1 || part===6 || (part===7 && kind!==7) ||
         (part===2 && kind!==0) || (part===9 && detail===6))) continue
-    if (detail===8 || (part===0 && kind===6 && detail!==6) || (part===2 && kind===3 && detail===2)) continue
+    if (detail>=8 || (part===0 && kind===6 && detail!==6) || (part===2 && kind===3 && detail===2)) continue
+    if (kind===8 && (part===6 || part===7)) continue
     a.fromBufferAttribute(vertex,j)
     b.fromBufferAttribute(vertex,k).sub(a)
     c.fromBufferAttribute(vertex,l).sub(a)
@@ -131,7 +185,7 @@ function guardHairs(mesh:BufferGeometry,kind:number) {
       const lockX=sin(54*x+11*y+1.8*cos(19*z+9*y))
       const lockZ=sin(51*z-23*y+1.4*cos(17*x-11*y))
       const tufts=.94+.21*lockX*lockZ+.18*sin(23*y+17*z+2*lockX)
-      const length=(curl ? .017 : brush ? .062 : face && !ruff ? .016 : ruff ? (kind===7 ? .043 : .076) :
+      const length=(kind===8 ? .014 : kind===9 ? .018 : curl ? .017 : brush ? .062 : face && !ruff ? .016 : ruff ? (kind===7 ? .043 : .076) :
         part===6 || kind===7 ? .017 : kind===4 || kind===0 ? .046 : .034)*tufts*(.68+.91*rng())
       if (face) flow.set(x*5,chin*5+.22,-.69)
       else if (part===7) flow.set(brush ? -.23 : 0,brush ? 1 : -.2,-.3)
@@ -151,16 +205,16 @@ function guardHairs(mesh:BufferGeometry,kind:number) {
         data[cursor++]=p.x+w*width.x; data[cursor++]=p.y+w*width.y; data[cursor++]=p.z+w*width.z
         data[cursor++]=n.x; data[cursor++]=n.y; data[cursor++]=n.z
         data[cursor++]=u; data[cursor++]=v
-        data[cursor++]=part+16; data[cursor++]=ink.getY(j); data[cursor++]=detail
-        data[cursor++]=kind+(w ? 0 : 16)
+        const id=cursor/2-4
+        ids[id]=part+16; ids[id+1]=ink.getY(j); ids[id+2]=detail; ids[id+3]=kind+(w ? 0 : 16)
       }
     }
   }
-  const hair=new BufferGeometry(), stream=new InterleavedBuffer(data.subarray(0,cursor),12)
+  const hair=new BufferGeometry(), stream=new InterleavedBuffer(data.subarray(0,cursor),8)
   hair.setAttribute('position',new InterleavedBufferAttribute(stream,3,0))
   hair.setAttribute('normal',new InterleavedBufferAttribute(stream,3,3))
   hair.setAttribute('uv',new InterleavedBufferAttribute(stream,2,6))
-  hair.setAttribute('ink',new InterleavedBufferAttribute(stream,4,8))
+  hair.setAttribute('ink',new BufferAttribute(ids.subarray(0,cursor/2),4))
   return hair
 }
 
@@ -168,51 +222,46 @@ function sculpt(kind:number) {
   const batch=new Pelt(), film=new Sculpture()
   const hare=kind===0, fox=kind===1, newt=kind===2, pup=kind===3, panda=kind===4
   const fawn=kind===5, lamb=kind===6, cat=kind===7
-  const [y,z, ,belly,height,length]=rigs[kind]
+  const puffin=kind===8, otter=kind===9, hoglet=kind===10, capy=kind===11
+  const [y,z, ,jointY]=rigs[kind]
   const [rx,ry,rz,bridge,snout,ny,eye,ew,eh]=faces[kind]
   const joint=(part:number,side=0,detail=0):Ink=>[part,side,detail,kind]
 
-  // A low, dropped belly, rising breast and fuller haunches. The lamb wears
-  // a second, much thicker layer of locks over a shorter and higher barrel.
+  // Catmull-Rom through the ribs, including the two closed ends. Scales
+  // and fleece sample the same continuous skin between the mesh rings.
+  const row=ribs[kind], last=row.length-1
   const barrel:Skin=(u,v)=>{
-    const a=TAU*v, h=sin(PI*(u-.5)), f=sin(a), w=cos(a)
-    const low=lamb ? 0 : max(0,-h)
-    const r=dome(u)**(.88-.246*low)*(1-.078*h+.061*low), lumbar=bell((f+.52)*2.6)
-    // A tucked waist, weight over the rear pads and two raised shoulders.
-    // The scales, curls and guard hairs all grow from this same envelope.
-    const flank=bell((f-.09)*3.8)*bell((h+.23)*2.6)
-    const shoulder=bell((f-.61)*5.3)*bell((h-.075)*2.3)
-    const hip=1+(hare || pup ? .113 : .079)*lumbar*(1-h*h)-.023*f
-      -(newt || panda ? .026 : .067)*flank+(fox || fawn ? .089 : .056)*shoulder
-    const up=lamb ? .162 : newt || panda ? .019 : .039
-    const chest=(newt ? .096 : fox || cat ? .089 : .058)*max(0,f)**3
-    const fold=bell((h+.666)*7.4)*bell((abs(f)-.825)*5.)
-    const swell=1+.014*cos(3*a+h*3)*r+.012*cos(8*a-2*h)*r+.019*fold
-    // The nape rises into the cheeks. The side silhouette must stay continuous
-    // as the animal follows a hand with its head and the belly lags behind.
-    const mantle=lamb ? 0 : max(0,f)**2*bell((h-.54)*2.7)*(newt ? .062 : cat || panda ? .125 : .079)
-    const tuck=(newt || panda ? .021 : .064)*low*r*(.4+.6*w*w)
-    return [belly*w*r*hip*swell,up+(.5+.5*h)*(height-up)+r*f*(panda ? .095 : .029)*(1-low)+mantle*.32+tuck,
-      -.05+length*f*r*(swell+chest)-.042*h+mantle]
+    const at=min(last,max(0,u*last)), i=min(last-1,Math.floor(at)), t=at-i
+    const a=row[max(0,i-1)], b=row[i], c=row[i+1], d=row[min(last,i+2)]
+    const l=-.5*t*(1-t)**2, r=-.5*t*t*(1-t)
+    const m=1-2.5*t*t+1.5*t*t*t, n=1-l-r-m
+    const depth=l*a[0]+m*b[0]+n*c[0]+r*d[0]
+    const width=l*a[1]+m*b[1]+n*c[1]+r*d[1]
+    const top=l*a[2]+m*b[2]+n*c[2]+r*d[2], low=l*a[3]+m*b[3]+n*c[3]+r*d[3]
+    const angle=TAU*v, h=sin(angle), w=cos(angle)
+    const swell=1+.017*cos(3*angle+8*u)+.009*cos(8*angle-6*u)
+    const shoulder=bell((u-.29)*8)*bell((h-.14)*2)
+    return [width*w*swell*(1-.095*h+.066*shoulder),low+(top-low)*(.5+.5*h),depth]
   }
-  batch.patch(29,52,joint(0),barrel,true)
+  batch.patch(40,36,joint(0),barrel,true)
 
   // Build the entire nose bridge, whisker pads, eye sockets and jaw into a
   // single surface. Eyelids, nose, mouth and whiskers sample that same skin.
   const eyeY=newt ? .043 : .033
   const half=(h:number)=>rx*sqrt(max(0,1-h*h))*
-    (1+(lamb ? -.13 : fox || cat ? .158 : hare || fawn ? .136 : .093)*bell((h+.31)*3.05)+(lamb ? .17 : -.052)*h)
+    (1+(lamb ? -.13 : pup ? .208 : fox || cat ? .158 : hare || fawn ? .136 : .093)*bell((h+.31)*3.05)+(lamb ? .17 : -.052)*h)
   const front=(x:number,h:number)=>{
     const w=abs(x), d=h/ry, base=rz*sqrt(max(0,1-d*d))*sqrt(max(0,1-(x/max(.0001,half(d)))**2))
     const fall=min(1,base/.065)
-    const nose=bell(x/snout)*bell((h-ny-.012)/(newt ? .104 : lamb ? .146 : .118))
+    const nose=capy ? bell((x/snout)**2)*bell(((h-ny)/.147)**2) :
+      bell(x/snout)*bell((h-ny-.012)/(newt ? .104 : lamb ? .146 : .118))
     const pad=bell((w-snout*.56)/(snout*.68))*bell((h-ny+.033)/(newt ? .056 : .062))
     const socket=bell((w-eye)/(ew*1.46))*bell((h-eyeY)/(eh*1.48))
     const brow=bell((w-eye)/.076)*bell((h-eyeY-eh-.019+(pup ? .42 : -.18)*(w-eye))/.034)
     const lip=bell((h-ny+.073)/.032)*bell(x/(snout*1.1))
     const cheek=bell((w-.159)/.095)*bell((h+.068)/.079)
-    return base+fall*(bridge*nose+(pup ? .067 : hare ? .056 : newt ? .008 : .038)*pad+
-      .023*lip+(lamb ? .002 : cat || fox ? .044 : .026)*cheek-.011*socket+(pup ? .021 : .012)*brow)
+    return base+fall*(bridge*nose+(otter ? .083 : pup ? .067 : hare ? .056 : newt || capy ? .008 : .038)*pad+
+      .023*lip+(lamb ? .002 : pup ? .065 : cat || fox ? .044 : .026)*cheek-.011*socket+(pup ? .021 : .012)*brow)
   }
   const skin=(x:number,h:number,lift=0):Point=>[x,y+h,z+front(x,h)+lift]
   batch.patch(48,76,joint(1),(u,v)=>{
@@ -229,10 +278,22 @@ function sculpt(kind:number) {
     const x=(u*2-1)*(newt ? .235 : snout*1.03)
     return skin(x,mouthY(x),.001)
   }
-  lock(batch,joint(4),smile,u=>(newt ? .0049 : .0044)*dome(u)**.27,38)
-  if (!newt) {
+  if (!puffin) lock(batch,joint(4),smile,u=>(newt ? .0049 : .0044)*dome(u)**.27,38)
+  if (puffin) {
+    // Two rounded shells meet on a curved, smiling seam. The top of
+    // the bill is much deeper, especially at its coloured saddle.
+    for (const upper of [-1,1]) batch.patch(23,22,joint(5,0,upper),(u,v)=>{
+      const a=TAU*v, r=(1-u**2)**.65
+      const seam=y+ny+.015-.049*dome(.67*u)-.022*u
+      const height=(upper>0 ? .096 : .048)*r*(1+.29*dome(u))
+      return [.117*r*cos(a)*(1-.42*u),seam+upper*(height*(1+sin(a))+.002*r),z+.267+.278*u]
+    },true)
+    for (let j=-1;j<=1;j++) lock(batch,joint(9,j,1),u=>
+      [.053*j+.049*u,y+.26+(.097+.019*j)*u+.026*dome(u),z-.091-.175*u],
+      u=>.038*dome(u)**.61,12,8)
+  } else if (!newt && !capy) {
     lock(batch,joint(4),u=>skin(0,ny+(mouthY(0)-ny)*u,.002),()=>.0036,8,5)
-    const w=pup ? .065 : panda ? .047 : fawn ? .043 : fox ? .038 : .032
+    const w=pup || otter ? .065 : panda ? .047 : fawn || hoglet ? .043 : fox ? .038 : .032
     const h=(hare || lamb ? .51 : .74)*w
     batch.patch(14,26,joint(5),(u,v)=>{
       const a=TAU*v, t=sin(PI*(u-.5)), x=cos(a)*w*dome(u)*(.92+.34*t)
@@ -266,21 +327,44 @@ function sculpt(kind:number) {
         return skin(side*(eye+.043*cos(a)),eyeY+.042*sin(a),-.001)
       },()=>.012,22,8)
     }
-    const wing=newt ? .067 : pup ? .033 : fox || panda || fawn ? .021 : .018
-    const nostrilH=newt ? .001 : ny-.003
-    const noseDepth=newt ? .003 : pup ? .034 : fawn || panda ? .024 : fox ? .021 : .014
-    lock(batch,joint(4,side,1),u=>skin(side*(wing+(u-.5)*(newt ? .012 : .019)),
-      nostrilH+(hare || lamb ? .018*u : .005*sin(PI*u)),noseDepth),u=>
-      (pup || panda || fawn ? .009 : .005)*dome(u)**.4,8)
-    if (!newt && !lamb && !fawn) for (let i=0;i<9;i++) {
+    const wing=capy ? .092 : newt ? .067 : pup || otter ? .033 : fox || panda || fawn ? .021 : .018
+    const nostrilH=capy ? ny+.035 : newt ? .001 : ny-.003
+    const noseDepth=newt || capy ? .003 : pup || otter ? .034 : fawn || panda || hoglet ? .024 : fox ? .021 : .014
+    if (!puffin) lock(batch,joint(4,side,1),u=>skin(side*(wing+(u-.5)*(newt ? .012 : capy ? .032 : .019)),
+      nostrilH+(capy ? .023*u : hare || lamb ? .018*u : .005*sin(PI*u)),noseDepth),u=>
+      (capy ? .014 : pup || otter || panda || fawn ? .009 : .005)*dome(u)**.4,8)
+    if (!newt && !lamb && !fawn && !puffin) for (let i=0;i<9;i++) {
       const sign=i%2 ? 1 : -1
       const [x,h,d]=skin(side*snout*(.57+.14*(i%3)),ny-.012-.012*(i%4))
-      const reach=(cat ? .331 : hare ? .286 : pup ? .139 : .218)*(.84+.15*cos(i*5))
+      const reach=(cat || otter ? .331 : hare ? .286 : pup || capy || hoglet ? .139 : .218)*(.84+.15*cos(i*5))
       lock(batch,joint(9,side,2),u=>[x+side*reach*u,h+(.033*i-.095)*u-.12*u*u+.03*sign*dome(u),
         d+.063*u-.093*u*u],u=>.00162*(1-u**1.5),8,4)
     }
 
-    if (newt) {
+    if (puffin) {
+      // Shingled flight feathers. The socket and all five tips use one
+      // hinge, distinct from the fawn's transparent wings.
+      for (let j=0;j<5;j++) batch.patch(15,12,joint(11,side,j),(u,v)=>{
+        const a=TAU*v, r=dome(u)**.61, f=j*.25, edge=.107*r*cos(a)
+        const span=(.588+.14*dome(f))*u
+        return [side*(.296+.133*r+.107*u+.052*r*sin(a)),
+          .804-.118*f-span*(.99-.63*f)-edge*f,
+          .081-.116*f-span*(.19+.81*f)+edge*(1-.34*f)]
+      },true)
+      // The middle toe is longer; the scalloped web, toes and ankle
+      // move as a single pad under the centre of gravity.
+      const foot=joint(6,side,-1), x=side*.179
+      lock(batch,foot,u=>[x-.035*side*u,.034+(jointY-.034)*u,-.031-.051*u],
+        u=>.064+.031*u,9,10)
+      batch.patch(12,22,foot,(u,v)=>{
+        const a=TAU*v, w=cos(a), r=dome(u)**.51
+        return [x+.133*r*w+.019*side*u,.043-.016*u+.038*r*sin(a),
+          -.103+u*(.313-.047*w*w+.016*cos(2*PI*w))]
+      },true)
+      for (let j=-1;j<=1;j++) lock(batch,foot,u=>[x+.112*j*u,.041-.019*u+.018*dome(u),
+        -.061+(.309-.039*abs(j))*u],u=>.026*(1-u**9),11,7)
+      continue
+    } else if (newt) {
       // Three stalks per cheek, with two opposing rows of capillaries.
       for (let j=0;j<3;j++) {
         const stem:Path=u=>[side*(.235+(.201+.039*j)*u+.012*dome(u)),
@@ -295,7 +379,7 @@ function sculpt(kind:number) {
       }
     } else if (pup) {
       // A hanging fan of individually twisting locks on a velvet ear.
-      const ear:Path=u=>[side*(.183+.164*u+.053*dome(u)),y+.126-.504*u,z+.027+.121*u]
+      const ear:Path=u=>[side*(.193+.163*u+.068*dome(u)),y+.14-.642*u,z+.027+.091*u-.074*u*u]
       lock(batch,joint(2,side),ear,u=>(.073+.039*u)*dome(u)**.38,17,14)
       for (let i=0;i<14;i++) {
         const phi=i*TAU/14, end=.929+.068*cos(1.83*i)
@@ -324,17 +408,21 @@ function sculpt(kind:number) {
         let sx=.129, sy=.105, dx=.152, dy=.232, sweep=-.026*u, bulge=.019
         let width=.139*(1-.81*u)*arc**.43
         if (hare) {
-          sx=.088; sy=.127; dx=.174+.11*side; dy=.512-side*.052
-          sweep=-.093*u+.22*u**5; bulge=-.023
+          sx=.088; sy=.127; dx=.158+.096*side; dy=.604-side*.054
+          sweep=-.19*u+.194*u**5; bulge=-.023
           width=(.085+.056*u)*arc**.49
         } else if (fox) {
-          sx=.143; sy=.124; dx=.151; dy=.237; sweep=.028-.094*u
+          sx=.134; sy=.105; dx=.139; dy=.288; sweep=.028-.121*u
           width=.144*(1-.81*u)*arc**.43
         } else if (cat) {
           sx=.156; sy=.116; dx=.116; dy=.161; sweep=.128*u; bulge=.014
           width=.143*(1-.76*u)*arc**.36
         } else if (panda) {
-          sx=.153; sy=.101; dx=.087; dy=.157; width=.095*arc**.53
+          sx=.175; sy=.116; dx=.081; dy=.176; width=.112*arc**.44
+        } else if (otter || hoglet || capy) {
+          sx=otter ? .256 : .187; sy=capy ? .193 : otter ? .064 : .099
+          dx=otter ? .102 : .071; dy=capy ? .151 : otter ? .105 : .142
+          width=(hoglet ? .092 : .074)*arc**.46; sweep=-.046-.013*u
         } else if (lamb || fawn) {
           sx=.155; sy=lamb ? .058 : .093; dx=lamb ? .261 : .217
           dy=lamb ? -.041 : .139; width=(lamb ? .065 : .073)*arc**.61
@@ -374,40 +462,85 @@ function sculpt(kind:number) {
         return [side*(.253+r*sin(a)),y+.177+r*cos(a),z+.082+.109*u]
       },u=>(.049-.036*u)*(1+.06*sin(151*u))*(1-u**22),76,12)
     }
-    if (hare) {
-      for (let i=0;i<23;i++) {
-        const a=i*2.4, r=.121+.058*cos(3.14*i)
-        lock(batch,joint(0,side,5),u=>{
-          const t=a+1.53*u
-          const yy=r*sin(t)*u, zz=r*cos(t)*u
-          return [side*(belly+.023+.021*dome(u)-1.48*yy*yy-1.22*zz*zz),.493+yy,.031+zz]
-        },u=>.026*dome(u)**.72*(1-.28*u),12,7)
-      }
-    }
 
-    // Elbows held out by the belly; four webbed fingers or separate toes.
+    // The contact centres stay on the track solver's four pads. Build up
+    // from the ankle, through a bent hock or elbow, into the ribcage.
     for (const fore of [-1,1]) {
-      const id=joint(6,side,fore), front=fore>0
+      const id=joint(6,side,fore), front=fore>0, thigh=hare && !front
       const x=side*(newt ? .334 : front ? .232 : .268), d=front ? .318 : -.35
-      const w=lamb || fawn ? .055 : newt ? .048 : fox ? .066 : .079
-      const leg:Path=u=>[x+side*((newt ? .081 : .037)*dome(u)-.066*u*u),
-        .039+(newt ? .211 : .262)*u,d-(front ? 1 : -1)*(.039*dome(u)+.065*u*u)]
-      lock(batch,id,leg,u=>w*(.9+.7*u+.193*dome(2*u)-.105*bell((u-.22)*17))*(1-u**7),12,12)
+      const w=fawn ? .049 : lamb || hoglet ? .057 : newt ? .048 : fox || cat ? .065 : panda || thigh || capy ? .096 : .079
+      const leg:Skin=(u,v)=>{
+        const a=TAU*v, bend=dome(u), knee=bell((u-.62)*(thigh ? 2.94 : 4.9))
+        const spread=thigh ? .052*bend : (newt ? .107 : .032)*bend-.111*u*u
+        const hock=newt ? -.09*fore*bend : front ? -.058*bend : .078*knee-.054*bell((u-.31)*6)
+        const muscle=thigh ? .155 : newt ? .031 : fawn ? .063 : panda ? .116 : .087
+        const r=(w*(.86+.19*bell((u-.13)*15))+muscle*knee)*(1-u**9)*min(1,u*16)
+        return [x+side*spread+r*cos(a),.019+(jointY+(thigh ? .187 : 0)-.019)*u,
+          d+hock+.026*u+(thigh ? 1.1 : front ? 1 : 1.24)*r*sin(a)]
+      }
+      batch.patch(16,12,id,leg,true)
+      if (thigh) {
+        // The petal rosette rides on the jumping muscle, not the flank.
+        for (let i=0;i<23;i++) {
+          const a=i*2.4, r=.121+.049*cos(3.14*i)
+          lock(batch,id,u=>{
+            const t=a+1.53*u
+            const p=leg(.624+r*sin(t)*u,(side<0 ? .5 : 0)+.69*r*cos(t)*u)
+            p[0]+=side*(.008+.013*dome(u))
+            return p
+          },u=>.024*dome(u)**.72*(1-.28*u),12,7)
+        }
+      }
       if (newt) {
-        for (let j=0;j<4;j++) lock(batch,id,u=>[x+(j-1.5)*.059*u,.026+.016*dome(u)-.016*u,
-          d+(.151-.026*abs(j-1.5))*u],u=>.024*(1-u**7),7)
+        const toes=front ? 4 : 5
+        for (let j=0;j<toes;j++) {
+          const m=j/(toes-1)-.5
+          lock(batch,id,u=>[x+(.087*side+.143*m)*u,.021+.016*dome(u)-.011*u,
+            d+(.117-.103*m*side-.111*abs(m))*u*fore],u=>.023*(1-u**7),7)
+        }
       } else {
         const split=lamb || fawn, toes=split ? 2 : 4
         for (let j=0;j<toes;j++) {
           const m=2*j/(toes-1)-1
           batch.patch(7,10,id,(u,v)=>{
-            const r=dome(u)**.71, high=split ? .081 : .086
+            const r=dome(u)**.71, high=split ? .096 : thigh ? .107 : .086
             return [x+w*((split ? .47 : .72)*m+(split ? .46 : .35)*r*cos(TAU*v)),
-              -.007+high*(.5-.5*cos(PI*u)),d+.046+.025*(1-m*m)+.072*r*sin(TAU*v)-.029*u]
+              -.005+high*(.5-.5*cos(PI*u)),d+(split ? .046 : .037)+.025*(1-m*m)+
+              (thigh ? .169 : panda || pup ? .093 : .072)*r*sin(TAU*v)-.029*u]
           },true)
         }
       }
     }
+  }
+
+  if (hoglet) {
+    // A hood of overlapping succulent leaves. Each buried root follows
+    // the actual barrel; the tips sweep back and away from the face.
+    for (let i=0;i<12;i++) for (let j=0;j<15;j++) {
+      const seed=13.7*i+5.3*j, u=.216+.061*i+.013*sin(seed)
+      const v=-.046+.042*(j+.5*(i%2))+.006*cos(seed)
+      const [x,h,d]=barrel(u,v)
+      if (h<.245 || d>.18 && h<.576) continue
+      const c=cos(TAU*v), s=sin(TAU*v), reach=.157+.041*cos(seed*2.7)
+      const bend=.33+.49*u
+      batch.patch(8,8,joint(0,0,9+j%3),(t,b)=>{
+        const a=TAU*b, r=.091*dome(t)**.68*(1-.41*t)
+        const along=r*cos(a), depth=.67*r*sin(a)
+        const rise=reach*(t-.24+.27*dome(t))+depth*bend
+        return [x+c*rise-s*along,h+s*rise+c*along+.049*t,d-.223*t*bend+depth]
+      },true)
+    }
+  } else if (capy) {
+    // A small satsuma balances between the ears. Fruit, calyx and both
+    // leaves ride the same head joint, including the sleepy nod.
+    const top=y+.384
+    batch.bead([0,top,z],.127,.111,joint(9,0,3))
+    lock(batch,joint(9,0,4),u=>[.018*u,top+.093+.054*u,z],u=>.015-.008*u,6,6)
+    for (const side of [-1,1]) batch.patch(13,9,joint(9,side,5),(u,v)=>{
+      const a=TAU*v, w=.058*dome(u)**.67
+      return [.013+side*(.164+.032*side)*u,top+.128+.051*dome(u)-.046*u+w*(.22*sin(a)+.4*cos(a)),
+        z+.047*u*side+w*cos(a)]
+    },true)
   }
 
   // Distribute fleece on the real surface and curl it in the local tangent
@@ -423,8 +556,8 @@ function sculpt(kind:number) {
     }
     for (let i=0;i<342;i++) {
       const h=1-1.91*(i+.5)/342, a=i*2.4, r=sqrt(1-h*h)
-      const p=barrel(.5+Math.asin(h)/PI,a/TAU)
       const n=new Vector3(r*cos(a),h,r*sin(a))
+      const p=barrel(.5-Math.asin(n.z)/PI,Math.atan2(h,n.x)/TAU)
       ringlet(p,n,.071+.017*sin(i*45),a*1.7,false)
     }
     for (let i=0;i<106;i++) {
@@ -449,7 +582,7 @@ function sculpt(kind:number) {
       const size=panda ? .91+.21*sin(phase*1.21) : 1
       batch.patch(4,6,id,(s,t)=>{
         const offset=(2*t-1)*dome(s)**.44
-        const a=u+(tail ? 1 : -1)*size*(1.55*s-.73)/rows
+        const a=u+size*(1.55*s-.73)/rows
         const b=v+(.607*offset+.21*drift*sin(phase)*s)/columns
         const p=surface(a,b)
         const lift=(tail ? .006 : panda ? .011 : .009)*(s*1.5-.31+.55*dome(s)-.44*offset*offset)
@@ -461,7 +594,7 @@ function sculpt(kind:number) {
         } else if (tail) {
           p[0]+=lift*cos(TAU*b); p[2]+=lift*sin(TAU*b)
         } else {
-          p[0]+=lift*cos(TAU*b); p[1]+=lift*(a-.5)*2; p[2]+=lift*sin(TAU*b)
+          p[0]+=lift*cos(TAU*b); p[1]+=lift*sin(TAU*b); p[2]+=lift*(1-2*a)
         }
         return p
       })
@@ -473,12 +606,12 @@ function sculpt(kind:number) {
     const tail:Skin=(u,v)=>{
       const a=TAU*v
       if (panda) {
-        const t=.17-3.13*u, r=(.141+.047*dome(u))*(1-u**14)**.5
-        return [(.709+r*cos(a))*sin(t),.229+.176*(1-u)**5+r*sin(a),-(.748+r*cos(a))*cos(t)-.03+.22*(1-u)**11]
+        const t=.17-3.13*u, r=(.162+.052*dome(u))*(1-u**14)**.5
+        return [(.665+r*cos(a))*sin(t),.235+.174*(1-u)**5+r*sin(a),-(.698+r*cos(a))*cos(t)-.03+.292*(1-u)**11]
       }
-      const r=(.153-.076*u)*(1-.35*u**15)
-      return [.417*u+.079*sin(TAU*(u-.28))*u+r*cos(a),.394+.801*u,
-        -.469-.328*sin(u*2.48)+r*sin(a)]
+      const r=(.119-.063*u)*(1-.35*u**15)
+      return [.341*u+.116*sin(TAU*(u-.2))*u+r*cos(a),.546+.664*u,
+        -.469-.365*sin(u*2.86)+r*sin(a)]
     }
     batch.patch(39,20,joint(7),tail,true)
     scales(tail,panda ? 15 : 9,panda ? 36 : 15,true)
@@ -499,34 +632,46 @@ function sculpt(kind:number) {
       }
     }
   } else if (fox) {
-    const brush:Path=u=>[.422*u+.14*dome(u),.34+1.015*u,-.471-.42*dome(u*.9)-.153*u+.089*sin(6.7*u)]
-    lock(batch,joint(7),brush,u=>(.207+.071*dome(u))*dome(u)**.64,34,24)
+    const brush:Path=u=>[.316*u+.127*dome(u),.511+.793*u-.122*dome(u),-.487-.447*dome(.84*u)-.196*u]
+    lock(batch,joint(7),brush,u=>(.183+.058*dome(u))*dome(u)**.64,34,24)
     for (let i=0;i<11;i++) {
       const a=i*2.4, t=.15+.44*i/10
       lock(batch,joint(7,0,1),u=>{
         const [x,h,d]=brush(t+.41*u)
-        const r=.146+.117*sin(PI*u*.73)
+        const r=.123+.096*sin(PI*u*.73)
         return [x+r*cos(a+.42*u),h+.085*dome(u*.73),d+r*sin(a+.42*u)]
       },u=>(.068+.054*dome(u))*(1-u)**.77,17,10)
     }
   } else if (newt) {
-    const path:Path=u=>[.68*u+.134*sin(9*u),.306+.641*u**3,-.431-.907*u-.153*sin(6*u)]
-    lock(batch,joint(7),path,u=>.158*(1-u)**.78,32,16)
+    const path:Path=u=>[.294*u+.112*sin(7*u),.21+.319*u**3,-.522-.721*u-.049*sin(6*u)]
+    lock(batch,joint(7),path,u=>.161*(1-u)**.78,32,16)
     for (const s of [-1,1]) {
       const fin:Skin=(u,v)=>{
-        const [x,h,d]=path(u), r=(.223+.054*cos(7*u))*dome(u)**.54
+        const [x,h,d]=path(u), r=(s>0 ? .214+.07*cos(7*u) : .13)*dome(u)**.54
         return [x+s*r*v*(.55*sin(8*u)+.18*sin(24*u)),h+s*r*v,d-.124*v*u]
       }
       film.patch(36,9,joint(7,s,4),fin)
       lock(batch,joint(7,s,5),u=>fin(u,1),()=>.0044,39,5)
     }
-  } else {
-    lock(batch,joint(7),u=>[.063*dome(u),.381+.33*u,-length+.046-.165*dome(.84*u)],
-      u=>(pup ? .071 : fawn ? .088 : .124)*dome(u)**.58,15,12)
+  } else if (pup) {
+    lock(batch,joint(7),u=>[.066*dome(u),.509+.48*u*u,-.546-.256*dome(.736*u)],
+      u=>(.088+.021*u)*dome(u)**.51,21,12)
+  } else if (hare) {
+    batch.bead([0,.472,-.651],.16,.159,joint(7))
+  } else if (otter) {
+    lock(batch,joint(7),u=>[.284*u*u+.083*dome(u),.332-.189*dome(.83*u)+.12*u**5,-.574-.834*u],
+      u=>(.209-.156*u)*(1-u**12)**.53,32,18)
+  } else if (puffin) {
+    for (let j=-2;j<=2;j++) lock(batch,joint(7,j),u=>[.087*j*u,.353+.108*u,
+      -.275-(.402-.017*j*j)*u],u=>.069*dome(u)**.57,12,8)
+  } else if (lamb || fawn) {
+    lock(batch,joint(7),u=>[.047*dome(u),.489+(fawn ? .342 : .232)*u,-.476-.213*dome(.81*u)],
+      u=>(fawn ? .088 : .124)*dome(u)**.58,15,12)
   }
 
   for (let i=0;i<4;i++) batch.patch(1,1,joint(8,i),(u,v)=>[u*2-1,v*2-1,0])
   const body=batch.geometry()
+  body.setAttribute('ink',new BufferAttribute(new Int8Array(body.getAttribute('ink').array),4))
   return {body,distant:batch.distant,fur:newt ? null : guardHairs(body,kind),film:cat || newt || fawn ? film.geometry() : null}
 }
 
@@ -540,8 +685,9 @@ class Batch {
   readonly frame=this.channel('iFrame')
   readonly gait=this.channel('iGait')
   readonly surface=this.channel('iSurface')
-  protected channel(name:string) {
-    const a=new InstancedBufferAttribute(new Float32Array(4*capacity),4)
+  readonly pose=this.channel('iPose')
+  protected channel(name:string,size=4) {
+    const a=new InstancedBufferAttribute(new Float32Array(size*capacity),size)
     a.setUsage(DynamicDrawUsage)
     this.geometry.setAttribute(name,a)
     return a
@@ -564,7 +710,10 @@ class Batch {
   }
   finish() {
     this.mesh.visible=this.geometry.instanceCount>0
-    if (this.mesh.visible) this.at.needsUpdate=this.frame.needsUpdate=this.gait.needsUpdate=this.surface.needsUpdate=true
+    if (this.mesh.visible) {
+      this.at.needsUpdate=this.frame.needsUpdate=this.gait.needsUpdate=true
+      this.surface.needsUpdate=this.pose.needsUpdate=true
+    }
   }
 }
 
@@ -573,7 +722,7 @@ class Coat extends Batch {
   readonly life=this.channel('iLife')
   readonly mark=this.channel('iMark')
   readonly rig=this.channel('iRig')
-  readonly stain=this.channel('iStain')
+  readonly stain=this.channel('iStain',2)
   fur?:Mesh<InstancedBufferGeometry>
   film?:Mesh<InstancedBufferGeometry>
   nearest=Infinity
@@ -614,10 +763,7 @@ class Coat extends Batch {
       this.head.needsUpdate=this.life.needsUpdate=this.mark.needsUpdate=this.rig.needsUpdate=true
       this.stain.needsUpdate=true
     }
-    if (this.fur) {
-      this.fur.visible=this.nearest<7.5
-      this.fur.geometry.instanceCount=this.geometry.instanceCount
-    }
+    if (this.fur) this.fur.visible=this.nearest<7.5
     if (this.film) {
       this.film.visible=this.mesh.visible
       this.film.geometry.instanceCount=this.geometry.instanceCount
@@ -631,8 +777,9 @@ export class Critters {
   private readonly shade:Batch
 
   constructor(scene:Scene,uniforms:Record<string,IUniform>,lighting:string) {
-    const material=new ShaderMaterial({uniforms,side:DoubleSide,vertexShader:ink+vertex,fragmentShader:lighting+fragment})
-    const glaze=new ShaderMaterial({uniforms,side:DoubleSide,vertexShader:ink+vertex,fragmentShader:lighting+fragment,
+    const fragmentShader=lighting+coatInk+fragment
+    const material=new ShaderMaterial({uniforms,side:DoubleSide,vertexShader:ink+vertex,fragmentShader})
+    const glaze=new ShaderMaterial({uniforms,side:DoubleSide,vertexShader:ink+vertex,fragmentShader,
       transparent:true,depthWrite:false,forceSinglePass:true})
     this.coats=rigs.map((_,kind)=>{
       const {body,distant,fur,film}=sculpt(kind), coat=new Coat(scene,body,material,distant)
@@ -671,43 +818,72 @@ export class Critters {
     const delight=age<1.9 ? sin(PI*age/1.9) : 0
     const joy=delight*motion
     const squish=exp(-((age-.11)**2)*174)+.63*exp(-((age-.72)**2)*137)
-    const {kind,swing,pop,soak,interest}=a, rig=rigs[kind]
-    const pup=kind===3, fawn=kind===5, hop=kind===0 || kind===6
+    const {kind,swing,pop,soak,interest,swim}=a, rig=rigs[kind]
+    const hare=kind===0, fox=kind===1, newt=kind===2, pup=kind===3, panda=kind===4
+    const fawn=kind===5, lamb=kind===6, cat=kind===7
+    const puffin=kind===8, otter=kind===9, hoglet=kind===10, capy=kind===11
     const step=sin(a.stride)*pace*(1-.92*a.skim), turn=a.turn*pace
+    // A passing sniff, a held pose and a pet are separate beats. The eyes
+    // open and the head comes back up before the animal leaves its bed.
+    const idle=(1-pace)*(1-interest)*(1-delight)*(1-swim)
+    const pause=max(0,cos(.91*t+a.dye*3))**4*idle
+    const rest=a.bask*(1-.84*delight)*(1-.43*interest)
+    const sniff=(a.sniff+.4*pause)*(1-rest)*(1-swim)*motion
+    const lower=sniff*(fawn ? .266 : pup || fox ? .177 : newt || hoglet ? .038 : .092)+
+      rest*(newt ? .087 : panda || capy ? .162 : fawn ? .338 : .22)
     // Single compression per bound, two per trot. Pressure peaks just
     // *after* contact; the eyes stay much steadier than the soft barrel.
-    const load=hop ? .034*swing-.046*step :
-      (kind===2 ? .013 : kind===4 ? .028 : .042)*(swing*swing-step*step+.87*step*swing)
+    const load=hare ? .06*swing-.067*step : lamb ? .051*swing-.032*step :
+      (newt ? .009 : panda ? .022 : pup ? .047 : cat ? .019 : .033)*(swing*swing-step*step+.87*step*swing)
     const recoil=age>.72 && age<1.9 ? sin((age-.72)*19)*exp(-5*(age-.72)) : 0
     const breath=t*(1.93+.11*kind+.34*a.dye)+.24*sin(t*.93)
-    const inhale=.028*(1-.7*pace)*sin(breath)
-    const stretch=1+motion*(inhale-.158*squish+.064*recoil+load)+.081*pop
+    const inhale=(panda || hoglet ? .044 : .029)*(1-.7*pace)*sin(breath)
+    const stretch=1+motion*(inhale-(panda ? .193 : .142)*squish+.064*recoil+load)+.081*pop
     const coat=this.coats[kind]
-    coat.nearest=min(coat.nearest,hypot(dx,dy,dz)/scale)
+    const distance=hypot(dx,dy,dz)/scale
+    coat.nearest=min(coat.nearest,distance)
     const i=coat.add(a,x,z,scale,stretch,soak.wet)
-    const listen=max(0,cos(1.57*t+.46*sin(t*1.13)))**6
+    // Same instance order as the body. Don't submit a trailing family of
+    // hairs that critter.vert would collapse beyond its complete fade.
+    if (coat.fur && distance<7.501) coat.fur.geometry.instanceCount=i+1
+    const listen=max(0,cos(1.57*t+.46*sin(t*1.13)))**6*(1-rest)
     const flick=listen*sin(8.6*t+a.phase)
     const glance=sin(t*(.83+.048*kind)+.51*cos(1.37*t))
-    const tilt=motion*(glance*(.063+(pup ? .266 : .148)*interest)+
-      (kind===4 ? .124 : .049)*swing-.132*turn)+.172*joy*sin(11*age)
-    const nod=.066+.245*interest+motion*(.043*sin(breath-.68)+.043*step-.56*load-.28*a.sniff)+.157*joy
+    const lean=pup || otter ? .31*interest+.216*listen : panda ? .17*interest : .097*interest
+    const tilt=motion*(glance*(.055+lean)+(panda || puffin ? .148 : .04)*swing-.132*turn)+
+      (pup ? .246 : .137)*joy*sin(11*age)-(panda ? .247 : .071)*rest
+    const nod=.066+.245*interest+motion*(.043*sin(breath-.68)+.043*step-.56*load)+
+      (hare ? .266 : .157)*joy-(newt ? .19 : fawn ? .56 : .396)*sniff-
+      (newt ? .133 : .336)*rest+.107*swim
     const shut=max(0,min(1,1.22-abs(sin((.748+.099*a.dye)*t+.17*sin(1.34*t)))*10))
     const smile=age<1.55 ? min(1,age*9,(1.55-age)*4) : 0
-    coat.head.setXYZW(i,tilt,nod,a.look+.131*glance*(1-interest)*motion,max(shut*shut*(3-2*shut),smile))
-    const wag=pup ? (.36+.33*interest)*sin(10.2*t) :
-      kind===7 ? .31*sin(1.97*t) : kind===2 ? .14*sin(2.6*t) : .213*sin(t*(2.2+.17*kind))
+    const doze=rest*(.76+.24*sin(breath*.58))*(1-interest)
+    const look=a.look+.131*glance*(1-interest)*motion-(panda ? .82 : cat ? .54 : .146)*rest
+    coat.head.setXYZW(i,tilt,nod,look,max(shut*shut*(3-2*shut),smile,doze))
+    const wag=pup ? (.17+.45*interest+.34*listen)*sin(10.2*t) :
+      cat ? .34*sin(1.97*t)+.29*flick : newt ? .113*sin(2.6*t) : fox ? .262*sin(2.1*t) :
+      otter ? .31*sin(2.21*t) : panda ? .116*sin(breath*.73) : .207*sin(3.2*t)
+    // The centre of mass leads the extremities. A stroke travels along
+    // the newt's spine; the spaniel wiggle starts back at the hips.
+    const shift=newt ? sin(4.8*t)*swim : pup ? -.122*wag+.114*delight*sin(14*age) :
+      cat ? .071*swing : fox ? -.051*turn : panda ? -.061*swing : otter ? .082*step : 0
+    coat.pose.setXYZW(i,swim,rest,lower,shift*motion)
     // A negative heart age previews the next pet. Let a real heart finish
     // floating away before showing the invitation again.
     const heart=target && age>1.86 ? -1 : age
     const swivel=a.step*a.swivel
-    coat.life.setXYZW(i,motion*(.082*sin(breath-1.09)+.19*flick+.107*swing-.12*step+.069*interest)-.38*joy,
-      motion*(wag+(kind===2 ? .37 : .21)*swing-.18*step-.36*turn)+.51*joy*sin(14*age),heart,swivel)
+    coat.life.setXYZW(i,motion*(.082*sin(breath-1.09)+.19*flick+.107*swing-.12*step+.069*interest)-
+      (hare ? .58 : .34)*joy-(hare || lamb ? .32 : .099)*rest,
+      motion*(wag+(newt ? .37 : .21)*swing-.18*step-.36*turn)*(1-.81*rest)+
+      (pup ? .92 : .48)*joy*sin(14*age),heart,swivel)
     const flutter=fawn ? (.19+.37*pace+.16*delight)*sin(19*t+.53*sin(2.3*t)) :
-      .139*flick+.061*glance-.14*turn
-    coat.rig.setXYZW(i,rig[0],rig[1],rig[2],flutter*motion)
+      puffin ? .12*listen+.11*interest+.22*pace+delight*(.88+.29*sin(17*age)) :
+      (fox || cat ? .282 : .139)*flick+.061*glance-.14*turn
+    coat.rig.setXYZW(i,rig[0],rig[1],rig[2]-lower*.75-.25*swim,flutter*motion*(1-.74*rest))
     coat.mark.setXYZW(i,a.dye,a.phase,delight,motion)
-    coat.stain.setXYZW(i,soak.pigment.r,soak.pigment.g,soak.pigment.b,soak.stain)
-    this.shade.add(a,x,z,scale,kind,swivel)
+    coat.stain.setXY(i,soak.slot,soak.stain)
+    const j=this.shade.add(a,x,z,scale,kind,swivel)
+    this.shade.pose.setXY(j,swim,rest)
   }
 
   end() {

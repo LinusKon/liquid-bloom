@@ -1,39 +1,54 @@
-import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Vector3 } from 'three'
-import { registerPatches } from './detail'
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from 'three'
+import { patchGrids } from './detail'
 
 const { sin, cos, PI, max, pow } = Math
 export const TAU = PI * 2
 export type Point = [number, number, number]
 export type Ink = [number, number, number, number]
 
+interface Patch {
+  length: number
+  width: number
+  closed: boolean
+  positions: Float32Array
+  inks: Float32Array
+}
+
+// Match Three's area-weighted normals as faces are emitted, without rereading
+// the index buffer. Keep (C - B) × (A - B) and round each sum through Float32.
+function addFaceNormal(p: Float32Array, n: Float32Array, a: number, b: number, c: number) {
+  a *= 3; b *= 3; c *= 3
+  const x = p[c] - p[b], y = p[c+1] - p[b+1], z = p[c+2] - p[b+2]
+  const u = p[a] - p[b], v = p[a+1] - p[b+1], w = p[a+2] - p[b+2]
+  const nx = y*w - z*v, ny = z*u - x*w, nz = x*v - y*u
+  n[a] += nx; n[a+1] += ny; n[a+2] += nz
+  n[b] += nx; n[b+1] += ny; n[b+2] += nz
+  n[c] += nx; n[c+1] += ny; n[c+2] += nz
+}
+
 // Parameter u follows the flow; v crosses it. One static batch per silhouette
 // keeps the thin flutes, stems and their own droplets in the same draw call.
 export class Sculpture {
-  private positions: number[] = []
-  private indices: number[] = []
-  private coords: number[] = []
-  private inks: number[] = []
-  private joins: number[] = []
-  private layout: number[] = []
+  private readonly patches: Patch[] = []
+  private vertices = 0
+  private indexCount = 0
 
   patch(length: number, width: number, ink: Ink, point: (u: number, v: number) => Point, closed = false) {
-    this.layout.push(length,width,length>=5 ? 2 : 1,width>=(closed ? 8 : 5) ? 2 : 1)
+    // Sample now: callbacks can advance the procedural stream and change ink per vertex.
+    const count = (length + 1) * (width + 1)
+    const positions = new Float32Array(count * 3), inks = new Float32Array(count * 4)
+    let p = 0, k = 0
     for (let i = 0; i <= length; i++) {
       const u = i / length
-      const first = this.positions.length / 3
       for (let j = 0; j <= width; j++) {
-        const v = j / width
-        const [x, y, z] = point(u, v)
-        this.positions.push(x, y, z)
-        this.coords.push(u, v)
-        this.inks.push(ink[0], ink[1], ink[2], ink[3])
-        if (i && j) {
-          const b = first + j, a = b - width - 1
-          this.indices.push(a - 1, b - 1, a, b - 1, b, a)
-        }
+        const xyz = point(u, j / width)
+        positions[p++] = xyz[0]; positions[p++] = xyz[1]; positions[p++] = xyz[2]
+        inks[k++] = ink[0]; inks[k++] = ink[1]; inks[k++] = ink[2]; inks[k++] = ink[3]
       }
-      if (closed) this.joins.push(first, first + width)
     }
+    this.patches.push({ length, width, closed, positions, inks })
+    this.vertices += count
+    this.indexCount += length * width * 6
   }
 
   strand(points: Point[], radii: number[], ink: Ink, rows = 26, sides = 8) {
@@ -61,23 +76,61 @@ export class Sculpture {
   }
 
   geometry() {
+    // Only the samples need staging. Emit UVs and faces directly into the final buffers.
+    const positions = new Float32Array(this.vertices * 3), inks = new Float32Array(this.vertices * 4)
+    const coords = new Float32Array(this.vertices * 2), normals = new Float32Array(positions.length)
+    const indices = this.vertices > 65535 ? new Uint32Array(this.indexCount) : new Uint16Array(this.indexCount)
+    const layout: number[] = []
+    let start = 0, uv = 0, k = 0
+    for (const patch of this.patches) {
+      const { length, width, closed } = patch
+      layout.push(length,width,length>=5 ? 2 : 1,width>=(closed ? 8 : 5) ? 2 : 1)
+      positions.set(patch.positions, start * 3)
+      inks.set(patch.inks, start * 4)
+      for (let i = 0; i <= length; i++) {
+        const u = i / length
+        for (let j = 0; j <= width; j++) {
+          coords[uv++] = u
+          coords[uv++] = j / width
+        }
+      }
+      for (let i = 0; i < length; i++) {
+        const top = start + i * (width + 1), bottom = top + width + 1
+        for (let j = 0; j < width; j++) {
+          const a = top + j, b = bottom + j
+          indices[k++] = a; indices[k++] = b; indices[k++] = a + 1
+          indices[k++] = b; indices[k++] = b + 1; indices[k++] = a + 1
+          addFaceNormal(positions, normals, a, b, a + 1)
+          addFaceNormal(positions, normals, b, b + 1, a + 1)
+        }
+      }
+      start += (length + 1) * (width + 1)
+    }
+
     const mesh = new BufferGeometry()
-    mesh.setAttribute('position', new Float32BufferAttribute(this.positions, 3))
-    mesh.setIndex(this.indices)
-    mesh.setAttribute('uv', new Float32BufferAttribute(this.coords, 2))
-    mesh.setAttribute('ink', new Float32BufferAttribute(this.inks, 4))
-    mesh.computeVertexNormals()
-    const n = mesh.getAttribute('normal')
+    mesh.setAttribute('position', new BufferAttribute(positions, 3))
+    mesh.setIndex(new BufferAttribute(indices, 1))
+    mesh.setAttribute('uv', new BufferAttribute(coords, 2))
+    mesh.setAttribute('ink', new BufferAttribute(inks, 4))
+    const n = new BufferAttribute(normals, 3)
+    mesh.setAttribute('normal', n)
+    mesh.normalizeNormals()
+    n.needsUpdate = true
     const a = new Vector3(), b = new Vector3()
-    for (let i = 0; i < this.joins.length; i += 2) {
-      const left = this.joins[i], right = this.joins[i + 1]
-      a.fromBufferAttribute(n, left).add(b.fromBufferAttribute(n, right)).normalize()
-      n.setXYZ(left, a.x, a.y, a.z)
-      n.setXYZ(right, a.x, a.y, a.z)
+    start = 0
+    for (const { length, width, closed } of this.patches) {
+      const end = start + (length + 1) * (width + 1)
+      if (closed) for (let left = start; left < end; left += width + 1) {
+        const right = left + width
+        a.fromBufferAttribute(n, left).add(b.fromBufferAttribute(n, right)).normalize()
+        n.setXYZ(left, a.x, a.y, a.z)
+        n.setXYZ(right, a.x, a.y, a.z)
+      }
+      start = end
     }
     mesh.computeBoundingSphere()
     mesh.boundingSphere!.radius += 1.8
-    registerPatches(mesh,this.layout)
+    patchGrids.set(mesh,layout)
     return mesh
   }
 }
@@ -122,7 +175,7 @@ function breaker(batch: Sculpture, at: Point, scale: number, turn: number, mirro
   }
 }
 
-export function tide() {
+export function tide(openHome: boolean) {
   const batch = new Sculpture()
   breaker(batch, [-.63,0,-.68], 1, .026, 1, .64)
   breaker(batch, [3.65,-.05,4.33], .18, .42, -1, .25)
@@ -139,7 +192,9 @@ export function tide() {
       const duct = span*(u*2-1) + rise*.51*sin(theta)*swell
       const bank = cos(theta)*rise*(.34+.59*swell) + .35*sin(7.22*u+z)
       const y = rise*swell*sin(theta)*(.87+.19*sin(9.7*u+z)+.07*cos(18*v+11*u))-.126
-      return [x+duct*cos(angle)-bank*sin(angle),y,z+duct*sin(angle)+bank*cos(angle)]
+      const px=x+duct*cos(angle)-bank*sin(angle), pz=z+duct*sin(angle)+bank*cos(angle)
+      const t=openHome && px>3 ? Math.min(1,max(0,(Math.abs(pz-5.95)-1.64)/1.78)) : 1
+      return [px,(y+.126)*t*t*(3-2*t)-.126,pz]
     })
   }
   return batch.geometry()

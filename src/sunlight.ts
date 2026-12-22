@@ -61,6 +61,8 @@ export class Sunlight {
     })
   }
 
+  release() { this.depth.dispose() }
+
   cast(renderer: WebGLRenderer, scene: Scene, feet: Vector3) {
     const { eye, uniforms } = this
     const unit = uniforms.uShadowTexel.value*32

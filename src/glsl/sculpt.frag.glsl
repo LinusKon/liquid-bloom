@@ -58,8 +58,19 @@ void main() {
         receiver-=n*(.132*scale*sqrt(max(0.,belly)));
     }
     float sun = sunlit(receiver,n);
-    vec2 where = inkSpace((abs(kind-8.)<.5 ? vUv : p.xz)+vFilm.xy);
-    vec2 dye = province(p.xz+vFilm.xy);
+    // Folds and old pours always carry a current. On other surfaces only
+    // pressure exposes it; keep its neighbours for the derivative in cutLod.
+    bool touched = vFilm.w+fwidth(vFilm.w)>0.;
+    bool folded = kind<.5 || abs(kind-5.)<.5;
+    vec2 where = vec2(0.), dye = vec2(0.);
+    if (abs(kind-8.)<.5) where=inkSpace(vUv+vFilm.xy);
+    else if (kind<7.5) {
+        vec2 surface = p.xz+vFilm.xy;
+        if (folded || touched) where=inkSpace(surface);
+        // Syrup, curtain and lip have fixed pigments until touched.
+        bool dyed = kind<2.5 || folded || kind>6.5 || touched;
+        if (dyed && bayBlend(surface+uOrigin.xz)>0.) dye=province(surface);
+    }
     float wild = dye.y;
     vec3 color;
     if (kind < .5) {
@@ -78,8 +89,15 @@ void main() {
         float lentil = smoothstep(-.55,.8,sin(q.x*1.17+q.y*.52+sin(life)*.3)+n4(q*.83).x);
         vec3 base = mix(paint(0.,s),paint(1.,s*.73+.15*flow.y),lentil*.82);
         // The vaults draw a neighbouring, deeper stream up from the floor.
-        vec3 river = localPaint(dye,-1.15+.86*lentil,s+.21);
+        float wallLod = paintLod(s+.21);
+        vec3 river = wild>0. ? sampleLocal(dye,-1.15+.86*lentil,s+.21,wallLod) : vec3(0.);
         base = mix(base,river*.78,wild);
+        if (vInk.w<-.5) {
+            // Pleated citrine draws copper out of the green wash below it.
+            float fire=smoothstep(-.73,.84,sin(TAU*s)+.48*flow.x);
+            river=mix(vec3(.26,.052,.012),vec3(1.35,.69,.045),fire);
+            base=mix(base,river,.94);
+        }
         float porcelain = smoothstep(.38,.87,.42*cos(q.y*2.14+flow.x)+.32*sin(flow.y+life*.28)+n4(flow).y);
         base = mix(base,paint(6.,s+.02),porcelain*(.88-.41*wild));
         base = mix(base,vec3(1.28,.245,.036),copper*.87);
@@ -155,18 +173,22 @@ void main() {
         vec4 marble=lattice(q*1.84+id);
         float streak=s*1.83+.18*marble.x+.079*lattice(q*3.56-.56*marble.rb).g+.052*cos(id+5.3*u+t*.13)+.13*u;
         float thin=thread(streak*18.,.033);
-        vec3 base=paint(2.,streak+id*.17);
+        float lamina=streak+id*.17;
+        float petalLod=paintLod(lamina);
+        vec3 base=samplePaint(2.,lamina,petalLod);
         base.b+=.28*base.r*smoothstep(-.77,.62,cos(id+u*2.17+f));
         base=mix(base,paint(7.,streak*.56+u),.37*tip+.25*sq(cos(id)));
         // The local pour stains the mesophyll. Young leaves drink a
         // cooler layer while retaining their province's pigments.
-        float lipDye=(leaf ? .89 : 3.05)+.36*cos(id);
-        vec3 petal=localPaint(dye,lipDye+.53*tip+.25*marble.y,streak+id*.17);
-        vec3 rim=sampleLocal(dye,lipDye+.36,.26,3.);
-        base=mix(base,petal,wild);
+        vec3 sap=vec3(1.07,.198,.042);
+        if (wild>0.) {
+            float lipDye=(leaf ? .89 : 3.05)+.36*cos(id);
+            vec3 petal=sampleLocal(dye,lipDye+.53*tip+.25*marble.y,lamina,petalLod);
+            base=mix(base,petal,wild);
+            sap=mix(sap,sampleLocal(dye,lipDye+.36,.26,3.),wild);
+        }
         float inner=.48+.33*sin(f*3.+id)+.19*cos(u*8.3+id);
         base*=.42+.71*inner+.31*marble.a+.14*silk+.22*pile-.16*shoulder;
-        vec3 sap=mix(vec3(1.07,.198,.042),rim,wild);
         base+=sap*(.21*vein+.083*thin+.36*capillary)*(.69+vEnergy);
 
         // Isolated hemispheres held in the troughs. A wide meniscus and
@@ -363,5 +385,11 @@ void main() {
         color += (vec3(.36,.35,.33)+.22*color)*ridge*(.21+.87*glint+.26*cord+.25*abs(pulse));
     }
     color = atmosphere(glazeAt(p,color,uDrive),p,v);
+    // Walk through the curtain without wearing its refraction over the
+    // whole screen. The through-buffer is the exact picture behind it.
+    if (kind==4. && uMirror<.5) {
+        float range=distance(cameraPosition,p);
+        if (range<1.9) color=mix(texture(uThrough,gl_FragCoord.xy*uPixel).rgb,color,smoothstep(.78,1.9,range));
+    }
     gl_FragColor = vec4(color,1.);
 }

@@ -1,37 +1,26 @@
-import introduction from './welcome.mp3?url'
+import recording from './welcome.mp3?url'
+import { lines } from './dialogue'
+import { blooms } from './gifts'
+import { bearsNectar, BOUQUET, CAPACITY } from './collection'
+import type { Garden } from './garden'
+import type { Springs } from './springs'
 import type { Walk } from './walk'
 
-// Times are relative to the first sample of the master. The gaps between
-// recordings are handles, not part of a line or a reason to queue the next.
-const opening = [
-  [0, 'bud', 'Is there somewhere we’re supposed to be?', 'Walk with WASD · Drag to look around', 'Drag left to walk · Drag right to look around'],
-  [2.82, 'willow', 'No. Wiggle your toes a little.', 'Hold E to stir the paint', 'Hold a finger still to stir the paint'],
-  [5.40, 'bud', 'I’ve got the whole sky on my feet.', 'L · Just listen', 'Tap the leaf to just listen'],
-  [8.28, 'willow', 'Try lifting a little paint. See how it makes a hill?', 'Press 2 and drag to lift · B to put the brush away', 'Tap Shape, choose Pull and drag to lift'],
-  [12.04, 'bud', 'And if I pick that flower?', 'F · Pick a flower nearby', 'Walk up to a flower and tap Pick'],
-  [14.60, 'willow', 'Plant it wherever you like. That’s how a garden starts.', 'G · Start a garden     R · Plant', 'Tap Start a garden, choose a spot, then tap Plant'],
-] as const
-const moments = {
-  pick:     [18.60, 2.32, 'bud', 'Oh, this one’s coming home with us.'],
-  friend:   [21.28, 2.20, 'willow', 'I think you’ve made a friend.'],
-  planting: [23.84, 1.94, 'bud', 'Oh, it leans towards you.'],
-  bed:      [26.14, 2.48, 'willow', 'That little patch of sky is yours now.'],
-  yawn:     [28.98, 2.76, 'bud', 'I think that cloud just yawned.'],
-  company:  [32.10, 2.84, 'willow', 'Plenty of room here for two.'],
-  bells:    [35.30, 2.84, 'bud', 'Listen. It’s raining in the flowers.'],
-  pearl:    [38.50, 2.26, 'willow', 'The tide left us a little moon.'],
-  lantern:  [41.12, 2.04, 'bud', 'Someone left the lights on for us.'],
-  return:   [43.52, 3.08, 'willow', 'Oh, there you are. I saved you a spot.'],
-} as const
-export type Moment = keyof typeof moments
+type Line = keyof typeof lines
+export type Moment = 'nectar' | 'friend' | 'full'
+
+const optional = new Set<Line>(['leaves','bounce','paint','ride'])
 
 export class Welcome {
   private readonly card = document.getElementById('welcome')!
   private readonly skip = document.getElementById('skip')!
   private readonly line = document.getElementById('line')!
   private readonly hint = document.getElementById('invitation')!
-  private readonly touch = matchMedia('(any-pointer:coarse)')
-  private readonly heard = new Set<Moment>()
+  private readonly touch = matchMedia('(pointer:coarse)')
+  private readonly heard = new Set<Line>()
+  private readonly named = new Set<string>()
+  private spokenSite?: string
+  private readonly firstBloom: boolean
   private requested = false
   private audio?: AudioBuffer
   private source?: AudioBufferSourceNode
@@ -39,51 +28,131 @@ export class Welcome {
   private epoch = 0
   private time = 0
   private waiting = 0
-  private index = -1
-  private part?: Moment | 'intro'
-  private next = 9
+  private part?: Line
+  private subject?: Line
   private linger = 0
-  private pending?: Moment
-  private delay = 0
-  private subject?: Moment
+  private quiet = 0
   comments = true
 
-  constructor(private readonly walk: Walk) {
-    this.skip.addEventListener('click', () => this.end())
+  constructor(private readonly walk: Walk, private readonly garden: Garden, private readonly springs: Springs) {
+    this.firstBloom=walk.journal.awakened===0
+    // Keep the introduction for a real reveal, not for every reload
+    // beside an open flower. A dry root is eligible to speak again.
+    for (const water of Object.values(walk.journal.waters)) if (water.grown && water.breed) this.named.add(water.id)
+    this.skip.addEventListener('click', () => {
+      this.end()
+      document.getElementById('bay')!.focus({preventScroll:true})
+    })
   }
 
+  private get intro() { return this.part==='grey' || this.part==='roots' }
+
   private async load(ctx: BaseAudioContext) {
-    this.requested = true
+    this.requested=true
     try {
-      const response=await fetch(introduction)
+      const response=await fetch(recording)
       if (!response.ok) throw new TypeError(`HTTP ${response.status}`)
       this.audio=await ctx.decodeAudioData(await response.arrayBuffer())
     } catch (error) {
       if (!(error instanceof TypeError || error instanceof DOMException)) throw error
-      console.warn('Voice recording unavailable. Keeping subtitles.', error)
+      console.warn('Voice recording unavailable. Keeping subtitles.',error)
     }
   }
 
-  private play(part: Moment | 'intro') {
+  // Only discoveries are events. A suggestion is derived from what would
+  // work *now*, never queued up to play when the walker has moved on.
+  private suggest(): Line | undefined {
+    const {studio,motion,journal}=this.walk, {collection}=journal
+    const {field,wildlife}=this.garden, {thirsty,blooming}=this.springs
+    if (studio.enabled) {
+      if (studio.channel || thirsty) return studio.instruction
+      return
+    }
+    const mode=this.garden.pickMode(), part=this.part, held=collection.bag[0]
+    if (part==='friend' || part==='full' && collection.canExpand || part==='nectar' && wildlife.nectar) return part
+    if (thirsty && !thirsty.preview) this.named.delete(thirsty.site.id)
+    if (blooming) {
+      const {site:{id},breed,spilling,shape}=blooming
+      if (part==='rising' && this.spokenSite===id) return part
+      if (!spilling && shape!=='c' && !this.heard.has('rising') && !this.named.has(id)) return 'rising'
+      if (spilling && journal.waters[id]?.grown?.[shape] && (!this.named.has(id) || part===breed && this.spokenSite===id)) {
+        if (breed!=='tulip' || shape!=='c') return breed
+      }
+    }
+    if (mode==='take' && collection.bag.length<BOUQUET) {
+      return this.firstBloom && journal.awakened===1 ? 'take' : 'little'
+    }
+    if (thirsty?.preview) return 'sip'
+    if (held && !held.awarded && bearsNectar(held.kind)) {
+      if (!collection.plot) return 'grow'
+      if (collection.plot.count<CAPACITY || field.inBed && !field.full) return 'plant'
+      if (collection.canExpand) return 'full'
+    }
+    if (wildlife.invitation==='gift' && (part==='share' || !this.heard.has('share'))) return 'share'
+    if (mode==='wake' && thirsty) {
+      if (journal.waters[thirsty.site.id]?.grown) return 'dry'
+      return thirsty.spring ? 'near' : 'kin'
+    }
+    if (field.focus && 'at' in field.focus) return 'paint'
+    if (blooming?.spilling && blooming.distance<7.4 && !blooms[blooming.breed].glow)
+      return blooming.shape==='r' ? 'leaves' : 'bounce'
+    if (motion.flowing && !motion.sliding) return 'ride'
+  }
+
+  private action(part: Line) {
+    const tap=this.touch.matches
+    switch (part) {
+      case 'grey': return tap ? 'Drag left to walk · Right to look' :
+        this.walk.controls.mouseLook ? 'WASD · Mouse to look · Tab for cursor' : 'WASD · Drag to look'
+      case 'echo': return tap ? 'Jump twice · 2 min' : 'Space, then Space · 2 min'
+      case 'air': return tap ? 'Jump · Float for 2 min' : 'Space · Float for 2 min'
+      case 'glide': return tap ? 'Glide · 2 min' : 'Z · Glide for 2 min'
+      case 'chime': return 'Play all eight lights'
+      case 'roots':
+        if (this.garden.pickMode()==='find') return tap ? 'Find a bloom' : 'F · Find a bloom'
+        if (this.garden.pickMode()!=='wake') return 'Explore · Choose a sleeping flower'
+        return tap ? 'Wake bloom' : 'F · Wake bloom'
+      case 'dry': case 'kin': case 'near': return tap ? 'Wake bloom' : 'F · Wake bloom'
+      case 'take': case 'little': return tap ? 'Take the flower' : 'F · Take the flower'
+      case 'grow': return tap ? 'Grow garden' : 'G · Grow garden'
+      case 'share': return tap ? 'Give nectar' : 'Y · Give nectar'
+      case 'full': return tap ? 'New garden' : 'N · New garden'
+      case 'ride': return tap ? 'Ride' : 'Z · Ride'
+      case 'plant':
+        if (this.garden.field.inBed) {
+          if (!this.garden.field.room) return 'Move the ring onto clear soil'
+          return tap ? 'Plant' : 'R · Plant'
+        }
+        if (this.garden.near) return 'Walk into the garden'
+        return tap ? 'Go to garden' : 'G · Go to garden'
+      default: return ''
+    }
+  }
+
+  private play(part: Line, action=this.action(part)) {
     this.pause()
     this.part=part
+    this.spokenSite=this.springs.blooming?.site.id
+    if (part in blooms && this.spokenSite) this.named.add(this.spokenSite)
+    else this.heard.add(part)
     this.time=this.waiting=0
-    this.index=-1
-    this.pending=undefined
-    const intro=part==='intro'
-    this.card.classList.toggle('aside', !intro)
-    this.skip.setAttribute('aria-label',intro ? 'Skip introduction' : 'Dismiss comment')
-    this.hint.hidden=!intro
-    if (!intro) {
-      this.heard.add(part)
-      const [, ,voice,line]=moments[part]
-      this.card.dataset.voice=voice
-      this.line.textContent=line
-    } else this.caption(0)
+    this.card.classList.toggle('aside',!this.intro)
+    this.skip.setAttribute('aria-label',this.intro ? 'Skip introduction' : 'Skip hint')
+    const [, ,voice,line]=lines[part]
+    this.card.dataset.voice=voice
+    this.line.textContent=line
+    this.hint.textContent=action
+    this.hint.hidden=!action
     this.card.hidden=false
   }
 
-  begin() { this.play('intro') }
+  begin() { this.play('grey') }
+
+  notice(key: Moment, detail: string) {
+    if (!this.comments || this.heard.has(key)) return false
+    this.play(key,detail)
+    return true
+  }
 
   pause() {
     if (!this.source || !this.gate) return
@@ -93,81 +162,56 @@ export class Welcome {
     this.source.stop(t+.05)
     this.gate=undefined
     this.source=undefined
+    this.walk.sound.speaking(false)
   }
 
   end() {
     this.pause()
-    this.pending=undefined
-    this.linger=0
-    this.next=this.part==='intro' ? 12 : 48+this.heard.size*3
     this.card.hidden=true
-    this.part=undefined
+    this.part=this.subject=undefined
+    this.linger=this.quiet=0
   }
 
-  // A spoken instruction is still useful after a rest or a trip home.
-  // A remark about the place we've just left is not.
   leave() {
-    if (this.part==='intro') this.pause()
-    else if (this.part) this.end()
-    this.pending=undefined
-    this.linger=0
-    this.next=Math.max(6,this.next)
-  }
-
-  // At most one thought about the current moment. Never deliver missed
-  // dialogue after closing a book, leaving a place, or returning from rest.
-  notice(key: Moment) {
-    if (!this.comments || this.next>0 || this.part || this.heard.has(key)) return
-    this.pending=key
-    this.delay=key==='bed' ? 2.3 : 1.1
-  }
-
-  private caption(i: number) {
-    this.index=i
-    const [,voice,line,keys,tap]=opening[i]
-    this.card.dataset.voice=voice
-    this.line.textContent=line
-    this.hint.textContent=this.touch.matches ? tap : keys
+    if (this.intro) this.pause()
+    else this.end()
   }
 
   private observe(dt: number) {
-    this.next-=dt
-    if (this.next>0) return
-    if (this.pending) {
-      this.delay-=dt
-      if (this.delay<=0) this.play(this.pending)
-      return
+    const suggestion=this.suggest()
+    if (this.part) {
+      if (this.part===suggestion) return
+      this.end()
     }
-    const {world,controls,motion}=this.walk
-    const site=world.habitat
-    const lookingUp=controls.pitch>.11 && motion.pace<.035
-    const place=site==='bells' || site==='pearl' || site==='lantern' ? site : undefined
-    const key=lookingUp ? 'yawn' : place
-    if (this.subject!==key) { this.subject=key; this.linger=0 }
-    if (!key || this.heard.has(key)) { this.linger=0; return }
+    this.quiet+=dt
+    if (suggestion!==this.subject) { this.subject=suggestion; this.linger=0 }
+    if (!suggestion || this.heard.has(suggestion)) return
+    const {motion}=this.walk
+    if (optional.has(suggestion) && (this.quiet<16 || motion.sliding || motion.run>.2)) return
     this.linger+=dt
-    if (this.linger>(lookingUp ? 4 : 6)) this.play(key)
+    if (this.linger>=(suggestion==='rising' || suggestion in blooms ? .12 : optional.has(suggestion) ? 2.8 : .72))
+      this.play(suggestion)
   }
 
   update(dt: number, output: GainNode | undefined, browsing: boolean) {
-    const {controls,motion,studio}=this.walk
+    const {controls,studio}=this.walk
     if (controls.resting) return
-    if (this.part!=='intro') {
-      const quiet=!output || !this.comments || !controls.interactive || studio.enabled || browsing
-      // Wait for a gentle pace before starting, but never clip a word if
-      // the walker takes a step off a shell or decides to jump.
-      if (quiet || (!this.part && (!motion.grounded || motion.run>.2 || motion.sliding))) {
-        this.linger=0
-        this.pending=undefined
-        if (this.part) this.end()
-        return
-      }
+    if (browsing || !controls.interactive || !this.comments && !this.intro) {
+      this.linger=0
+      if (this.part) this.end()
+      return
     }
+    if (this.intro && studio.enabled) this.end()
     if (output && !this.requested) void this.load(output.context)
-    if (!this.part) { this.observe(dt); return }
-    const intro=this.part==='intro'
-    const clip=this.part==='intro' ? null : moments[this.part]
-    const offset=clip ? clip[0] : 0, duration=clip ? clip[1] : 18.24
+    if (!this.intro && this.comments) this.observe(dt)
+    const part=this.part
+    if (!part) return
+    if (part==='roots' || part==='plant') {
+      const next=this.action(part)
+      if (this.hint.textContent!==next) this.hint.textContent=next
+    }
+    const [offset,length]=lines[part]
+    const duration=part==='grey' ? lines.roots[0] : length
     const ctx=output?.context
     if (this.source && !output) this.pause()
     if (this.source) this.time=this.source.context.currentTime-this.epoch
@@ -180,12 +224,16 @@ export class Welcome {
       this.source.connect(this.gate).connect(output)
       this.source.start(t,offset+this.time,duration-this.time)
       this.epoch=t-this.time
-    } else if (!ctx || this.time>0 || (this.waiting+=dt)>2) this.time+=dt
-    if (this.time>=duration) this.end()
-    else if (intro) {
-      let i=this.index
-      while (i+1<opening.length && this.time>=opening[i+1][0]) i++
-      if (this.index!==i) this.caption(i)
+      this.walk.sound.speaking(true)
+    } else {
+      // Until the recording starts, don't burn through unseen captions in a
+      // single stalled frame. Once playing, the audio clock above owns time.
+      const visible=Math.min(dt,.25)
+      if (!ctx || this.time>0 || (this.waiting+=visible)>2) this.time+=visible
+    }
+    if (this.time>=duration) {
+      if (part==='grey') this.play('roots')
+      else this.end()
     }
   }
 }

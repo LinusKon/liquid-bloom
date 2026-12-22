@@ -369,7 +369,8 @@ export class Lenses {
       return false
     }
     b.level=p.y
-    if (hit==='bed' && v.y<=0 && walk.world.shore.normal.y>0) {
+    if (hero && hit==='bloom' && v.y<=0) walk.paint.onFeed?.(p.x,p.y,p.z,b.dye)
+    if ((hit==='bed' || hit==='pool') && v.y<=0 && walk.world.shore.normal.y>0) {
       if (hero) {
         const {dye}=b
         const normal=walk.world.shore.normal

@@ -1,9 +1,10 @@
-uniform sampler2D uField, uReflection, uDye;
+uniform sampler2D uField, uReflection, uDye, uBanks;
 uniform bool uHasDye;
 uniform float uFieldSpan, uTexel, uEncoded;
 uniform vec4 uPetals, uDrive;
 uniform vec2 uFieldCenter;
 varying vec3 vPos, vBank;
+uniform vec2 uLamps;
 varying vec2 vCanopy;
 varying vec2 vSource;
 varying vec4 vMirror;
@@ -12,6 +13,38 @@ varying vec4 vMirror;
 uniform sampler2D uSunFilter;
 uniform sampler2D uRootPrints;
 uniform vec3 uRootWindow;
+// The bloom's own eight veins are the instrument, seated on the deformed
+// ground rather than a disc floating above it. Angles also address the notes.
+uniform vec4 uGift; // local x,z, flower yaw, voice (zero unless it drinks)
+uniform vec4 uKeys; // note, last strike, outer radius, unfolding
+vec3 rootLight(vec3 col, vec2 p) {
+    if (uGift.w==0.) return col;
+    vec2 v=p-uGift.xy;
+    float edge=uKeys.z, d2=dot(v,v);
+    if (d2<.86 || d2>(edge+.42)*(edge+.42)) return col;
+    float r=sqrt(d2);
+    float a=(atan(v.y,v.x)-uGift.z)*1.27323954;
+    float petal=floor(a+.5), arc=abs(a-petal);
+    float t=sat((r-1.)/(edge-1.));
+    float hull=.45*sqrt(max(0.,4.*t*(1.-t)));
+    float ink=1.-smoothstep(hull,hull+.04,arc);
+    float shell=1.-smoothstep(.0,.021,abs(arc-hull));
+    float hair=1.-smoothstep(.0,.012,arc);
+    bool choir=uGift.w>3.5;
+    float note=mod(petal,8.);
+    float hit=(!choir || note==uKeys.x) ? uKeys.y : 0.;
+    vec3 tint=choir ? .60+.39*cos(.74*note+vec3(.1,2.7,-1.4)) :
+        uGift.w<1.5 ? vec3(.60,.89,1.) : uGift.w<2.5 ? vec3(1.,.45,.92) : vec3(.22,1.,.82);
+    // A bead on each vein, like a drop of dew. The strike rolls to the tip.
+    float pearl=length(vec2(arc*3.,(t-.66)*3.25));
+    float seed=1.-smoothstep(.06,.115,pearl);
+    float lip=1.-smoothstep(.008,.034,abs(pearl-.19));
+    float ring=1.-smoothstep(.01,.07,abs(r-edge+.085+.48*arc*arc));
+    float ripple=hit*(1.-smoothstep(0.,.17,abs(t-(1.-hit))));
+    float gleam=(.16+.58*hit+.84*ripple)*ink+.45*shell+.23*hair+.30*ring+.59*lip+1.4*seed;
+    float reach=smoothstep(1.,1.9,r)*(1.-smoothstep(edge,edge+.16,r));
+    return col+uKeys.w*reach*(.13+1.36*tint)*gleam;
+}
 // A shadow at the foot of a tree stays sharp. A bell three metres up
 // spreads a much wider pool of tinted light. Read occupancy *and* depth
 // before filtering so an empty texel is never mistaken for a close caster.
@@ -201,7 +234,33 @@ void main() {
         float glass = (.70-.32*wet+.26*(1.-sun))*(1.-.72*exposed);
         pigment = mix(pigment,.28*pigment+mossDye,vCanopy.x*sat(glass+.26));
     }
+    // The elevated banks carry broad, slow folds. Preserve the sharp,
+    // moving whites for actual water, the drawn marks and the wet feet.
+    float backdrop = smoothstep(.052,.34,1.-vBank.y)*smoothstep(2.,7.,dist);
+    backdrop = max(backdrop,.68*smoothstep(8.,24.,dist));
+    backdrop *= (1.-.95*exposed)*(1.-.64*vCanopy.x);
+    if (backdrop>.001) {
+        vec2 cliff=lattice(.092*wave+.11*p.y).xy;
+        float strata=.071*p.y+.39*cliff.x+.21*cliff.y+.027*sin(7.*cliff.x+.36*t);
+        vec3 mineral=sampleLocal(region,.21*cliff.y,strata,4.);
+        // Roll off thin light veins without bleaching the deep dyes.
+        mineral *= .60/(1.+1.7*min(min(mineral.r,mineral.g),mineral.b));
+        pigment = mix(pigment,mineral,.85*backdrop);
+        wet *= 1.-.48*backdrop;
+        ripple *= 1.-.78*backdrop;
+    }
     pigment=mix(pigment,runoff,wash);
+    // Capillary fingers run out from the *settled path*, in the pigment
+    // that made it this far. Brush, paws and feet all pull on that colour.
+    vec2 alongBank=p.xz+f.rg+.37*small+.13*veins;
+    vec4 water=textureLod(uBanks,alongBank/128.+.5,0.);
+    float bleed=water.a*(1.-smoothstep(34.,45.,distance(p.xz,uWalker.xz)));
+    if (bleed>.001) {
+        vec3 washDye=water.rgb/max(.004,water.a);
+        float capillary=smoothstep(.18,.86,bleed+.22*sin(TAU*band*2.3)+.18*small.y);
+        vec3 vein=washDye*(.27+.29*shell+.18*lace+.54*wire);
+        pigment=mix(pigment,vein,.79*capillary*(1.-.64*exposed));
+    }
     // More suspended pigment at a converging fold absorbs the weaker
     // channels first. Recovery of the labels also releases this colour.
     float peak = max(pigment.r,max(pigment.g,pigment.b));
@@ -259,7 +318,7 @@ void main() {
     float flatness = (1.-smoothstep(.13,1.7,abs(p.y-uLevel)))*smoothstep(.41,.94,vBank.y);
     vec3 reflection = textureLod(uReflection,clamp(ref,.002,.998),roughness).rgb;
     float shadow = exp(-sq((at.x+7.)*.37)-sq((at.y+.25)*.293))+.81*exp(-sq((at.x-6.2)*.56)-sq((at.y+1.4)*.46));
-    float gloss = (.51+.54*wet+.27*bank)*(1.-.36*spread);
+    float gloss = (.51+.54*wet+.27*bank)*(1.-.36*spread)*(1.-.44*backdrop);
     vec3 coat = litVarnish(pigment,n,v,p,gloss,body,sun);
     coat *= 1.-.46*shadow;
 #ifndef SIPHON
@@ -275,7 +334,7 @@ void main() {
     if (uDusk.z>.0) {
         // Broad pools of light below the two nearest lanterns. They stay
         // anchored to the grove as the world origin slides under the player.
-        vec2 left=p.xz-vec2(-4.45,5.72), right=p.xz-vec2(4.67,-10.32);
+        vec2 left=p.xz-uLamps-vec2(-4.45,5.72), right=p.xz-uLamps-vec2(4.67,-10.32);
         float halo=exp(-.128*dot(left,left))+exp(-.075*dot(right,right));
         float wick=.91+.09*sin(1.04*uTime+.4*small.x);
         color+=vec3(1.2,.246,.026)*halo*wick*uDusk.z*(.14+.48*wet+.24*wire)*sat(n.y);
@@ -310,6 +369,8 @@ void main() {
     color*=1.-vec3(.78,.74,.63)*root;
     float inkCrest = coverage*smoothstep(.016,.065,f.b);
     color += inkCrest*(vec3(.54,.61,.68)+.37*carried)*(.72+.28*sun);
-    color = atmosphere(glazeAt(p,color,uDrive),p,v);
+#ifndef SIPHON
+    color = atmosphere(rootLight(glazeAt(p,color,uDrive),p.xz),p,v);
+#endif
     gl_FragColor = vec4(color,1.);
 }

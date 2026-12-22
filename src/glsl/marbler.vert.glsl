@@ -53,50 +53,32 @@ void main() {
     float rollBody = (.041+.046*sprint)*stepSide+1.1*bank;
     float pivot = 0.;
     if (kind < .5) {
-        // The hem billows behind the hips; the scallops catch up last.
-        float free = 1.-smoothstep(.32,.76,p.y);
+        // Keep the rim over the pelvis. When a heel rises, lift the hem
+        // on that side instead of pulling the back out into a train.
+        float free = 1.-smoothstep(.34,.72,p.y);
         float back = smoothstep(-.1,.22,p.z);
         float wave = sin(t*2.65+p.x*13.+p.y*7.+swing);
         pivot = (p.y-.4)*hunch.y;
         p.y += (p.y-.4)*hunch.x;
-        p.xz *= spread*(1.+.013*breath+.038*wave*free);
-        n.xz /= spread;
+        float width = spread*(1.+.013*breath+.031*wave*free+.065*glide*free);
+        p.xz *= width;
+        n.xz /= width;
         n.y = (n.y-n.z*hunch.y)/(1.+hunch.x);
-        p.xz += drag*free*(.18+.21*back);
-        float tail = (.135*sprint+.44*glide+.16*air)*(1.+.26*wave);
-        p.z += free*back*(.035+.16*pace+.032*wave+tail);
-        p.y += free*(.016*wave+.065*pace*back-.078*glide*back-.071*velocity+.045*tuck);
-        // The rear scallop clears the rising heel on that side, revealing
-        // the stride from the chase camera. Fold it back into the other hip.
-        p.y += free*sprint*(.073*back-.16*p.x*swing);
-        p.x *= 1.+free*glide*.42;
-        p.x -= free*(.058*stepSide+.037*swing+.021*sin(2.35*t));
-        twist *= 1.-1.8*free;
-        rollBody *= 1.-1.45*free;
+        p.y += free*(.012*wave-.028*velocity+.037*tuck);
+        p.y += free*back*(.026*pace+.043*sprint-.095*p.x*swing);
+        p.x -= free*(.042*stepSide+.022*swing+.012*sin(2.35*t));
+        twist *= 1.-1.52*free;
+        rollBody *= 1.-1.32*free;
     } else if (kind < 1.5) {
-        float crest = smoothstep(1.25,1.55,p.y);
-        p.x += crest*(.022*sin(t*2.15+p.y*6.)-.038*stepSide);
-        p.z += crest*(.092*pace+.024*sin(t*2.48));
-        p.y += crest*(.018*cos(2.15*t-3.*p.x)-.039*pace);
-        // Stretch the flick into a curling ribbon. Tip the cross sections
-        // into the stream as well, or the stretched curl goes paper thin.
-        float f = clamp((position.y-1.215)/.31,0.,1.);
+        // A little yielding tip, never a longer one at higher speeds.
+        // Shear the crown from the brow up and tilt its normals with it.
+        float f = clamp((p.y-1.22)/.31,0.,1.);
         float c = f*f*(3.-2.*f), dc = 6.*f*(1.-f)/.31;
-        float phase = 5.8*t-5.*c;
-        float trail = rush+.72*air;
-        float arc = .122*trail+.09*tuck, lengthen = .52*sprint+1.01*glide+air*(.23+.36*pace);
-        float lower = -.089*sprint+.12*glide+.68*trail*(p.z-.135)+.146*velocity+.092*press;
-        lower += .043*sprint*weight;
-        // The heavy cheek stays round. Only the taper lashes across a turn
-        // and pours forward as the body brakes. Tilt its normals with it.
-        vec2 lag = drag*vec2(.73,.48)+uSpring.zw*vec2(.38,.096);
-        lag.x -= (.066+.056*sprint)*stepSide+.075*sprint*swing;
-        p += c*vec3(arc*sin(phase)+c*lag.x,-lower,lengthen+c*lag.y);
-        float slope = arc*(sin(phase)-5.*c*cos(phase))+2.*c*lag.x;
-        float trailSlope = lengthen+2.*c*lag.y;
-        float roll = .68*trail*c;
-        n.y = (n.y-dc*(n.x*slope+n.z*trailSlope))/max(.28,1.+dc*(roll*trailSlope-lower));
-        n.z += roll*n.y;
+        vec3 wobble = vec3(.015*sin(2.15*t)-.022*stepSide+.047*drag.x+.02*uSpring.z,
+                           .011*breath-.018*press-.012*velocity+.009*weight,
+                           .012*sin(2.48*t)+.038*drag.y+.018*uSpring.w);
+        p += c*wobble;
+        n.y = (n.y-dc*dot(n.xz,wobble.xz))/(1.+dc*wobble.y);
         mat2 tilt = swivel(.039*sin(t*1.22)+.029*swing-.11*uAim.x+.116*glide+.108*tuck-.57*bank);
         mat2 nod = swivel(.022*breath-.054*pace+.21*uAim.y-.063*sprint+.061*glide+.14*velocity-.11*press+.11*drag.y);
         vec3 chin = vec3(0.,.86,0.);
@@ -144,7 +126,7 @@ void main() {
         // The neck of each strand flexes; the round end carries its weight.
         vec3 local = p-shoulder;
         float f = clamp(-local.y/.417,0.,1.);
-        float stretch = 1.+.37*sprint+1.34*glide+.54*air+.17*abs(velocity);
+        float stretch = 1.+.19*sprint+.46*glide+.26*air+.09*abs(velocity);
         float elbow = .038*pace+.066*sprint+.053*air;
         float lag = side*stepSide*(.058+.103*sprint)+.096*drag.y;
         lag += (.023*rush+.086*air)*sin(t*5.2+side);

@@ -133,19 +133,23 @@ function corolla(b: Corolla, x: number, y: number, z: number, r: number, phase: 
 
 const islands=new WeakMap<BufferGeometry,Island>()
 
-export function drift(seed: number, i: number, j: number): {bodies: BufferGeometry[]; perch: number} {
+export type Buoy = [x: number, z: number, r: number, y: number, phase: number]
+
+export function launchPad(g: BufferGeometry, buoy: Buoy) {
+  for (const name of ['position','normal']) (g.getAttribute(name) as BufferAttribute).setUsage(DynamicDrawUsage)
+  islands.set(g,new Island(...buoy))
+}
+
+export function drift(seed: number, i: number, j: number) {
   const key=hash(seed^0x9c372,i,j), side=key&1 ? 1 : -1
-  const bodies: BufferGeometry[]=[]
+  const bodies: {geometry: BufferGeometry; buoy: Buoy}[]=[]
   function pad(x: number, z: number, r: number, height: number, pitch: number, fan: number) {
     x*=side
     const phase=TAU*hash(key,bodies.length,29)/4294967296
     const b=new Corolla(), y=waterline+height
     cushion(b,x,y,z,r,phase,pitch)
     corolla(b,x,y,z,r,phase,fan*(1+.13*cos(phase)))
-    const g=b.geometry()
-    for (const name of ['position','normal']) (g.getAttribute(name) as BufferAttribute).setUsage(DynamicDrawUsage)
-    islands.set(g,new Island(x,z,r,y,phase))
-    bodies.push(g)
+    bodies.push({geometry:b.geometry(),buoy:[x,z,r,y,phase]})
   }
   // The first vertex is the heart of the top skin. Keep this ordering for
   // saved native and transplanted flowers, including on procedural repeats.

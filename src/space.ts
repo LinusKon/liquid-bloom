@@ -18,6 +18,13 @@ export type Haven = 'bells' | 'pearl' | 'lantern'
 // replace the hills beyond the reef in an older world's saved landscape.
 export const coastline = ['crystal','ribbon','amber','bells','pearl','lantern'] as const
 
+// The two original colourways now have their own shapes at the west
+// entrance. Other seeds deal these amongst the ordinary basins.
+export function foldStart(seed: number) {
+  if (seed===183918) return 'nocturne' as const
+  if (seed===183922) return 'citrine' as const
+}
+
 export function coastStart(seed: number): Sanctuary | Haven | undefined {
   if (seed===CRYSTAL_COVE) return 'crystal'
   if (seed===RIBBON_FALLS) return 'ribbon'
@@ -32,6 +39,9 @@ export function isHaven(site?: string): site is Haven {
 }
 
 export const CELL = 32
+// The large sculptures sink into the distant terrain before a cell leaves.
+// Share the exact limits between the vertex pass and its CPU draw bounds.
+export const SINK = { start:76, end:109, depth:42 } as const
 export const BLOCK = 8
 export const cellOf = (p: number) => Math.floor(p / CELL + .5)
 export const keyOf = (i: number, j: number) => `${i},${j}`
@@ -43,6 +53,9 @@ export interface Stroke {
   radii?: number[] // poured radius at each knot, in metres; older strokes are uniform
   pigment: number // pigment map row
   afterPlot?: number | true // number of terraces when grabbed; legacy true means one
+  // A melt on open ground digs. Its points are the floor of a channel. False
+  // cuts only what is in the air; older melts (undefined) still relax a pull.
+  trough?: boolean
 }
 
 export function weight(distanceSq: number, radius: number) {

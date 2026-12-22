@@ -1,7 +1,7 @@
 uniform sampler2D uNoise;
 uniform mat4 uEyeWorld, uProjectionInv;
 uniform float uStyle;
-uniform vec4 uSpill;
+uniform vec3 uSpill; // coat slot, reflection amount, animal scale
 varying vec2 vUv;
 
 // A soft infinity cove. Derive the ground intersection from the real orbit,
@@ -22,11 +22,11 @@ void main() {
     vec2 soft=texture(uNoise,vUv*.043).xy-.5;
     air*=1.+.077*soft.x+.035*soft.y+.041*dust.x;
     vec3 floorTone=mix(aqua,vec3(.42,.489,.445),.32+.31*tanh(-p.x*.84));
-    vec2 under=p/uSpill.w;
+    vec2 under=p/uSpill.z;
     vec2 shadow=(under-vec2(.14,.27))*vec2(.83,.67);
     float occlusion=1.-.5*exp(-1.68*dot(shadow,shadow))-.422*exp(-3.18*dot(under,under));
     vec2 bounce=abs(under)-vec2(.25,.33);
-    floorTone+=uSpill.rgb*exp(-11.*dot(bounce,bounce));
+    if (uSpill.y>0.) floorTone+=coatInk(int(uSpill.x))*uSpill.y*exp(-11.*dot(bounce,bounce));
     vec3 color=mix(air,floorTone*(1.+.116*dust.y)*occlusion,floorMask);
     gl_FragColor=vec4(color,1.);
 }

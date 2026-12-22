@@ -1,8 +1,11 @@
-import {
-  AMBER_REEF, coastStart, CRYSTAL_COVE, LANTERN_VALE, OPAL_GROTTO, PEARL_TERRACES, PETAL_DRIFT,
-  RAINBELL_WOOD, RIBBON_FALLS, TIDAL_HARPS,
-} from './space'
-import { HONEYWOOD } from './habitat'
+import { CELL, cellOf, coastStart, foldStart, keyOf, OPAL_GROTTO, PETAL_DRIFT, TIDAL_HARPS } from './space'
+import { HONEYWOOD, PLOT_RADIUS, type Biome } from './habitat'
+import { home, Journal } from './journal'
+import { blooms } from './gifts'
+import type { Springs } from './springs'
+import type { Walk } from './walk'
+import type { Float } from './world'
+import { Vector3 } from 'three'
 
 export interface Settings {
   muted: boolean
@@ -12,14 +15,24 @@ export interface Settings {
   voices: number
   comments: boolean
   reduced: boolean
+  mouseLook: boolean
   quality: 'auto' | 'fine' | 'light'
 }
 
 interface MenuEvents {
   settings: (mix: Settings) => void
   home: () => void
+  face: (yaw: number, pitch: number) => void
+  pond: (x: number, z: number, reach: number) => Float | undefined
+  free: () => boolean
   travel: (seed: number) => void
   cue: () => void
+}
+
+interface Bearing { x: number; z: number; name: string; radius: number; wood?: boolean; pond?: Float; bloom?: number }
+
+function bank(pond: Float): Bearing {
+  return {x:pond.x,z:pond.z,name:'Newt Pond',radius:3.4,pond}
 }
 
 type Pane = 'worlds' | 'controls' | 'settings'
@@ -27,7 +40,7 @@ type Level = 'music' | 'effects' | 'ambience' | 'voices'
 
 const settingsKey = 'liquid-bloom.settings'
 const visitedKey = 'liquid-bloom.visited'
-const welcomeKey = 'liquid-bloom.welcome.stillwater'
+const welcomeKey = 'liquid-bloom.welcome.tributary'
 const levels: readonly Level[] = ['music', 'effects', 'ambience', 'voices']
 const qualities: readonly Settings['quality'][] = ['auto', 'fine', 'light']
 const qualityNotes: Record<Settings['quality'], string> = {
@@ -35,22 +48,28 @@ const qualityNotes: Record<Settings['quality'], string> = {
   fine: 'Full detail everywhere. Best on fast devices.',
   light: 'Fewer pixels and softer reflections.',
 }
-// Hand-named destinations; every other seed is an unnamed world.
-const named = [
-  { seed: 183917, name: 'Blossom Cove', note: 'Hibiscus over a lilac lagoon', tone: 'cove' },
-  { seed: RAINBELL_WOOD, name: 'Rainbell Wood', note: 'Listen to rain dripping from the flowers', tone: 'bells' },
-  { seed: PEARL_TERRACES, name: 'Pearl Terraces', note: 'Hop from shell to shell above the tide', tone: 'pearl' },
-  { seed: LANTERN_VALE, name: 'Lantern Vale', note: 'Follow the drifting sparks at dusk', tone: 'lantern' },
-  { seed: CRYSTAL_COVE, name: 'Crystal Cove', note: 'Climb the blue glass prisms', tone: 'crystal' },
-  { seed: RIBBON_FALLS, name: 'Ribbon Falls', note: 'Walk under folds of rose and gold', tone: 'ribbon' },
-  { seed: AMBER_REEF, name: 'Amber Reef', note: 'Follow the spiral of a glowing shell', tone: 'amber' },
-  { seed: HONEYWOOD, name: 'Honeywood', note: 'A forest nursery and its little herds', tone: 'wood' },
-  { seed: PETAL_DRIFT, name: 'Petal Drift', note: 'Ride a flower across the lagoon', tone: 'drift' },
-  { seed: OPAL_GROTTO, name: 'Opal Grotto', note: 'Wade beneath a ceiling of liquid light', tone: 'opal' },
-  { seed: 183918, name: 'Nocturne Lagoon', note: 'Dark violet, turquoise glass', tone: 'nocturne' },
-  { seed: 183922, name: 'Citrine Hollow', note: 'Tangerine and citrine warmth', tone: 'citrine' },
-  { seed: TIDAL_HARPS, name: 'Tidal Harps', note: 'Walk the bridge to play the strings', tone: 'harps' },
-] as const
+const names: Record<Biome,[string,string]> = {
+  cove: ['Blossom Cove', 'Carry a pearl to the hibiscus'],
+  bells: ['Rainbell Wood', 'Listen to drops beneath the bells'],
+  pearl: ['Pearl Terraces', 'Hop from shell to shell'],
+  lantern: ['Lantern Vale', 'Follow drifting sparks at dusk'],
+  crystal: ['Crystal Cove', 'Climb the blue glass prisms'],
+  ribbon: ['Ribbon Falls', 'Pass behind curtains of rose and gold'],
+  amber: ['Amber Reef', 'Trace a glowing spiral'],
+  wood: ['Honeywood', 'Meet the animals in the glades'],
+  drift: ['Petal Drift', 'Ride a flower across the lagoon'],
+  grotto: ['Opal Grotto', 'Wade beneath a ceiling of liquid light'],
+  nocturne: ['Nocturne Lagoon', 'Walk through violet reflections'],
+  citrine: ['Citrine Hollow', 'Slip between golden folds'],
+  harps: ['Tidal Harps', 'Play the strings with your steps'],
+}
+function earlierName(seed: number) {
+  const origin=coastStart(seed) ?? foldStart(seed) ?? (seed===Journal.initialSeed ? 'cove' : seed===HONEYWOOD ? 'wood' :
+    seed===PETAL_DRIFT ? 'drift' : seed===OPAL_GROTTO ? 'grotto' : seed===TIDAL_HARPS ? 'harps' : undefined)
+  return origin ? names[origin][0] : 'Walk'
+}
+const bearing=(x: number,z: number)=>Math.atan2(x,-z)
+const metres=(d: number)=>d>=1000 ? (d/1000).toFixed(1)+' km' : Math.round(d)+' m'
 const closeDelay = 460
 
 const isSeed = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 0xffffffff
@@ -72,7 +91,7 @@ function store(key: string, value: unknown) {
 type Preferences = Omit<Settings,'reduced'> & { reduced: boolean | null }
 
 function restore(): Preferences {
-  const base: Preferences = { muted: false, music: .8, effects: .85, ambience: .72, voices: .92, comments:true, reduced: null, quality: 'auto' }
+  const base: Preferences = { muted: false, music: .8, effects: .85, ambience: .72, voices: .92, comments:true, mouseLook:true, reduced: null, quality: 'auto' }
   const saved = load(settingsKey)
   if (!saved || typeof saved !== 'object') return base
   const data = saved as Partial<Record<keyof Settings, unknown>>
@@ -83,6 +102,7 @@ function restore(): Preferences {
     ambience: unit(data.ambience, base.ambience),
     voices: unit(data.voices, base.voices),
     comments: data.comments !== false,
+    mouseLook: data.mouseLook!==false,
     reduced: typeof data.reduced === 'boolean' ? data.reduced : base.reduced,
     quality: qualities.find(q => q === data.quality) ?? base.quality,
   }
@@ -105,11 +125,46 @@ export class Menu {
   private current: Pane | null = null
   private opener: HTMLElement | null = null
   private readonly visited: number[]
+  private readonly seed: number
+  private readonly compass = element<HTMLButtonElement>('compass')
+  private readonly needle = element<HTMLElement>('needle')
+  private readonly distance = element<HTMLElement>('distance')
+  private readonly arrival = element<HTMLElement>('arrival')
+  private goal?: Bearing
+  private nextPond=0
+  private marked?: Float
+  private readonly mark=element('pond-mark')
+  private readonly screen=new Vector3()
+  private readonly help=element('step-free')
+  private blocked=0
+  private offerUntil=0
+  private readonly made=element<HTMLDetailsElement>('made')
+  private from?: Biome
+  private i=Infinity
+  private j=Infinity
+  private local?: Biome
+  private announced=0
+  private lastRange=-1
+  private lastTurn=Infinity
   private poured = false
   private welcomed = load(welcomeKey) === true
   private saveTimer = 0
 
-  constructor(private readonly seed: number, private readonly events: MenuEvents) {
+  constructor(private readonly walk: Walk, private readonly springs: Springs, private readonly events: MenuEvents) {
+    const seed=this.seed=walk.journal.seed
+    const free=()=>{
+      this.blocked=this.offerUntil=0
+      this.help.hidden=true
+      if (events.free()) { this.close(false); return }
+      const note='No clear ground nearby. Try returning to the start.'
+      if (walk.controls.active) this.announce(note,5)
+      else element('free-note').textContent=note
+    }
+    element('free').addEventListener('click',free)
+    this.help.addEventListener('click',free)
+    this.compass.addEventListener('click',()=>{ this.guide(); events.cue(); element('bay').focus() })
+    element('stop-guide').addEventListener('click',()=>{ this.guide(); this.renderPlaces() })
+    this.made.addEventListener('toggle',()=>{ if (this.made.open) this.renderTraces() })
     for (const tab of this.tabs) tab.addEventListener('click', () => {
       const pane = tab.dataset.pane as Pane
       events.cue()
@@ -122,6 +177,7 @@ export class Menu {
     })
     this.cove.addEventListener('click', () => {
       events.cue()
+      this.guide()
       events.home()
     })
     element<HTMLButtonElement>('surprise').addEventListener('click', () => {
@@ -147,12 +203,10 @@ export class Menu {
       store(settingsKey, this.settings)
     })
 
-    const here = named.find(world => world.seed === seed)?.name
-    if (coastStart(seed)) this.cove.querySelector('span')!.textContent = `Return to ${here}`
-    element('world-name').textContent = here ?? 'Uncharted world'
-    element('here-name').textContent = here ?? 'an uncharted world'
-    element('world-seed').textContent = element('here-seed').textContent = String(seed)
-    this.renderWorlds()
+    if (coastStart(seed)) this.cove.querySelector('span')!.textContent = 'Return to '+earlierName(seed)
+    element('here-seed').textContent = String(seed)
+    element('old-walk').hidden=walk.journal.land.openHome
+    this.from=this.localKind()
     this.motion.addEventListener('change', () => {
       if (this.settings.reduced === null) this.apply(false)
     })
@@ -180,8 +234,12 @@ export class Menu {
     for (const tab of this.tabs) tab.setAttribute('aria-expanded', 'false')
     this.enter.querySelector('span')!.textContent = paused ? 'Resume' : 'Start'
     this.cove.hidden = !away
+    element('free-note').textContent=''
     this.seedNote.textContent = ''
-    this.renderRecent()
+    const here=this.localKind()
+    const {x,z}=this.walk.feet
+    element('world-name').textContent=element('here-name').textContent=here ? names[here][0] :
+      Math.abs(x)<21 && z<0 && z>-136 ? 'The Narrows' : 'Painted Hills'
     // The logotype pours in once, on the very first menu.
     this.root.classList.toggle('pour', !paused && !this.poured && !this.motion.matches && !this.settings.reduced)
     this.poured = true
@@ -202,6 +260,7 @@ export class Menu {
 
   private open(name: Pane, opener: HTMLElement) {
     if (this.current) this.hide(this.current, false)
+    if (name==='worlds') { this.renderPlaces(); this.renderRecent() }
     this.current = name
     this.opener = opener
     this.root.dataset.pane = name
@@ -248,18 +307,176 @@ export class Menu {
     this.events.travel(seed)
   }
 
-  private renderWorlds() {
-    const list = element<HTMLUListElement>('worlds')
-    list.replaceChildren(...named.map(world => {
-      const item = document.createElement('li')
-      const here = world.seed === this.seed
-      item.append(this.destination(world.seed, world.name, here ? 'You are here' : world.note, world.tone, here))
-      return item
+  private localKind() {
+    const {feet,journal}=this.walk
+    const i=cellOf(feet.x), j=cellOf(feet.z)
+    if (i!==this.i || j!==this.j) {
+      this.local=journal.land.kind(i,j)
+      this.i=i; this.j=j
+    }
+    return this.local
+  }
+
+  private bud(place: NonNullable<Springs['sleeping']>): Bearing {
+    const {x,y,z}=place.drinker
+    return {x,z,bloom:y,name:blooms[place.breed].name,radius:place.awake ? 4.8 : 8.3}
+  }
+
+  findBloom() {
+    if (this.springs.sleeping) this.guide(this.bud(this.springs.sleeping))
+  }
+
+  private guide(goal?: Bearing, turn=true) {
+    this.goal=goal
+    this.marked=goal?.pond
+    this.mark.hidden=true
+    this.compass.hidden=!goal
+    this.arrival.hidden=true
+    this.lastRange=-1; this.lastTurn=Infinity; this.nextPond=0
+    if (!goal) return
+    const {feet}=this.walk
+    element('toward').textContent=goal.name
+    if (turn) this.events.face(bearing(goal.x-feet.x,goal.z-feet.z),goal.pond ? -.45 : -.12)
+  }
+
+  private announce(text: string, duration: number) {
+    this.arrival.textContent=text
+    this.arrival.hidden=false
+    this.announced=this.walk.time+duration
+  }
+
+  // Point to the real wet surface, including in a landscape someone has
+  // shaped. Keep the last few metres visible after the compass folds away.
+  private waterMark() {
+    const {world,camera}=this.walk, pond=this.marked
+    if (!pond) return
+    if (!world.floats.has(pond) || (!this.goal && this.arrival.hidden)) {
+      this.marked=undefined
+      this.mark.hidden=true
+      return
+    }
+    const {x,y,z}=this.screen.set(pond.x,pond.level+.05,pond.z).sub(world.origin).project(camera)
+    const hide=z<0 || z>=1 || Math.abs(x)>1 || Math.abs(y)>1
+    if (hide!==this.mark.hidden) this.mark.hidden=hide
+    if (!hide) this.mark.style.transform='translate('+((1+x)*innerWidth*.5-23)+'px,'+((1-y)*innerHeight*.5-37)+'px)'
+  }
+
+  // No forced relocation for somebody deliberately leaning against a wall.
+  // Offer the same local escape as Controls only after persistent input.
+  private footing() {
+    const {controls,motion,time,studio,gardenView}=this.walk
+    if (!controls.interactive || studio.enabled || gardenView || !motion.grounded || motion.velocity.lengthSq()>.09) {
+      this.blocked=this.offerUntil=0
+    } else if (controls.move.lengthSq()>.09) {
+      if (!this.blocked) this.blocked=time
+      if (time-this.blocked>1.9) this.offerUntil=time+4
+    } else this.blocked=0
+    const hidden=time>=this.offerUntil
+    if (this.help.hidden!==hidden) this.help.hidden=hidden
+  }
+
+  // A bearing, not a teleporter or a route imposed on the player. It points
+  // through the world even if we go around a cliff or cross a cell seam.
+  orient() {
+    const {feet,controls,time,world}=this.walk
+    let goal=this.goal, arrived=false
+    this.footing()
+    if (goal?.wood && time>=this.nextPond && Math.hypot(goal.x-feet.x,goal.z-feet.z)<23) {
+      this.nextPond=time+.25
+      const pond=this.events.pond(goal.x,goal.z,20)
+      if (pond) this.guide(goal=bank(pond),false)
+    }
+    if (goal?.pond && !world.floats.has(goal.pond)) {
+      const next=this.events.pond(goal.x,goal.z,3.4)
+      this.guide(goal=next ? bank(next) : undefined,false)
+      if (!next) this.announce('The stream has moved',3.3)
+    }
+    if (goal) {
+      const dx=goal.x-feet.x, dz=goal.z-feet.z, d=Math.hypot(dx,dz)
+      arrived=d<goal.radius && (!goal.pond || Math.abs(feet.y-goal.pond.level)<2.5) &&
+        (goal.bloom===undefined || Math.abs(feet.y-goal.bloom)<7)
+      if (arrived) this.guide()
+      else {
+        const angle=bearing(dx,dz)-controls.yaw
+        if (Math.abs(this.lastTurn-angle)>.0025) {
+          this.needle.style.transform='rotate('+angle+'rad)'
+          this.lastTurn=angle
+        }
+        if (Math.round(d)!==this.lastRange) {
+          this.distance.textContent=metres(d)
+          this.lastRange=Math.round(d)
+        }
+      }
+    }
+    const here=this.localKind()
+    if (arrived && goal?.pond) {
+      this.marked=goal.pond
+      this.announce('Newt Pond · Wait on the bank',5.4)
+    } else if (goal?.bloom===undefined && (arrived || (here && !this.goal && here!==this.from && (this.from || time>this.announced)))) {
+      this.announce(arrived ? goal!.name : names[here!][0],3.3)
+    }
+    this.from=here
+    if (!this.arrival.hidden && time>=this.announced) this.arrival.hidden=true
+    this.waterMark()
+  }
+
+  private renderPlaces() {
+    const {feet,journal}=this.walk
+    const list=element<HTMLUListElement>('places')
+    const stop=element('stop-guide')
+    stop.hidden=!this.goal
+    if (this.goal) stop.textContent='Stop guiding to '+this.goal.name
+    this.made.hidden=!journal.strokes.length && !journal.collection.plots.length
+    if (this.made.open) this.renderTraces()
+    const pond=this.events.pond(feet.x,feet.z,32)
+    list.replaceChildren(...journal.land.nearby(feet.x,feet.z).map(place=>{
+      const [name,note]=names[place.kind], {x,z}=place.kind==='cove' ? home : place
+      const wood=place.kind==='wood'
+      const dig=wood && !pond && Math.hypot(x-feet.x,z-feet.z)<23
+      return this.direction({x,z,name,wood,radius:wood ? 3.8 : CELL*.46},place.kind,
+        dig ? 'Dig in a stream to make a pond' : note)
+    }))
+    if (pond) list.prepend(this.direction(bank(pond),'pond','Wait by the water for a tide newt'))
+    const {places}=this.springs
+    const nearby=[...places.values()].filter(p=>p.spring || p.awake || places.get(p.site.id.slice(0,-1))?.spilling)
+    nearby.sort((a,b)=>a.distance-b.distance)
+    list.prepend(...nearby.slice(0,5).map(p=>this.direction(this.bud(p),'bloom',p.awake ?
+      blooms[p.breed].note : journal.awakened ? 'Sleeping · Lead paint to the roots' : 'Sleeping · Wake it to start picking flowers')))
+  }
+
+  // Another lagoon of the same kind might now be closer. A bearing to
+  // a personal place must point to that exact garden or first stroke.
+  // Derive these from the work itself, so undo and reload need no pin log.
+  private renderTraces() {
+    const {feet,journal}=this.walk, marks: Bearing[]=[]
+    for (const {x,z,order} of journal.collection.plots) marks.push({x,z,name:'Garden '+order,radius:PLOT_RADIUS})
+    const cells=new Set<string>()
+    for (const {points,kind,trough} of journal.strokes) {
+      const [x,,z]=points[0], key=keyOf(cellOf(x),cellOf(z))
+      if (cells.has(key)) continue
+      cells.add(key)
+      const label=trough ? 'Channel' : kind==='pull' ? 'Fold' : kind==='pour' ? 'Sculpture' : 'Shape'
+      marks.push({x,z,name:label+' '+cells.size,radius:3.2})
+    }
+    const d=(p:Bearing)=>(p.x-feet.x)**2+(p.z-feet.z)**2
+    marks.sort((a,b)=>d(a)-d(b))
+    element('creations').replaceChildren(...marks.map(mark=>{
+      const kind=journal.land.kind(cellOf(mark.x),cellOf(mark.z))
+      return this.direction(mark,kind ?? 'hills',kind ? names[kind][0] : 'Hillside')
     }))
   }
 
   private renderRecent() {
-    const recent = this.visited.filter(seed => seed !== this.seed && !named.some(world => world.seed === seed)).slice(0, 6)
+    // A saved garden may predate the eight-entry history. Keep it reachable.
+    const saved=new Set(this.visited)
+    try {
+      for (let i=0;i<localStorage.length;i++) {
+        const m=/^liquid-bloom\.1\.(\d+)\.(visit|garden|waters|shapes|friends|redo)$/.exec(localStorage.key(i)!)
+        if (m && isSeed(+m[1])) saved.add(+m[1])
+      }
+    } catch (error) { if (!(error instanceof DOMException)) throw error }
+    saved.delete(this.seed)
+    const recent=Array.from(saved)
     const list = element<HTMLUListElement>('recent')
     list.replaceChildren(...recent.map(seed => {
       const item = document.createElement('li')
@@ -267,20 +484,22 @@ export class Menu {
       chip.type = 'button'
       chip.dataset.seed = String(seed)
       chip.className = 'chip'
-      chip.textContent = `No. ${seed}`
-      chip.setAttribute('aria-label', `World ${seed}`)
+      chip.textContent = earlierName(seed)+' · '+seed
       item.append(chip)
       return item
     }))
     element('recent-block').hidden = !recent.length
   }
 
-  private destination(seed: number, name: string, note: string, tone: string, here: boolean) {
+  private direction(place: Bearing, tone: string, note: string) {
+    const {feet}=this.walk, {name}=place
+    const dx=place.x-feet.x, dz=place.z-feet.z, d=Math.hypot(dx,dz)
+    const here=d<place.radius && !place.pond && place.bloom===undefined
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'world'
-    button.dataset.seed = String(seed)
     button.dataset.tone = tone
+    button.addEventListener('click',()=>this.guide(place))
     if (here) {
       button.disabled = true
       button.setAttribute('aria-current', 'true')
@@ -293,12 +512,15 @@ export class Menu {
     title.textContent = name
     const caption = document.createElement('span')
     caption.className = 'note'
-    caption.textContent = note
+    caption.textContent = here ? 'Here' : note
     const number = document.createElement('span')
     number.className = 'no'
-    number.textContent = String(seed)
+    const sector=Math.round(4*bearing(dx,dz)/Math.PI)&7
+    number.textContent = here ? '' : ['N','NE','E','SE','S','SW','W','NW'][sector]+' · '+metres(d)
     button.append(swatch, title, caption, number)
-    return button
+    const item=document.createElement('li')
+    item.append(button)
+    return item
   }
 
   private wireSeedForm() {
@@ -337,7 +559,7 @@ export class Menu {
       })
       slider.addEventListener('change', () => this.events.cue())
     }
-    for (const key of ['reduced','comments'] as const) {
+    for (const key of ['reduced','comments','mouseLook'] as const) {
       const toggle=pane.querySelector<HTMLInputElement>(`input[name="${key}"]`)!
       toggle.addEventListener('change',()=>{
         this.settings[key]=toggle.checked
@@ -382,6 +604,7 @@ export class Menu {
     }
     pane.querySelector<HTMLInputElement>('input[name="reduced"]')!.checked = reduced
     pane.querySelector<HTMLInputElement>('input[name="comments"]')!.checked = this.settings.comments
+    pane.querySelector<HTMLInputElement>('input[name="mouseLook"]')!.checked = this.settings.mouseLook
     for (const radio of pane.querySelectorAll<HTMLInputElement>('input[name="quality"]')) radio.checked = radio.value === this.settings.quality
     this.qualityNote.textContent = qualityNotes[this.settings.quality]
     document.documentElement.classList.toggle('calm', reduced)

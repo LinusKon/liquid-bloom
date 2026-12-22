@@ -2,7 +2,7 @@ uniform sampler2D uDye, uFlow;
 uniform bool uHasDye;
 uniform float uDt, uFieldSpan, uLag, uTexel;
 uniform vec2 uScroll;
-uniform vec4 uTint[MAX_MARKS + MAX_FANS]; // straight linear colour and dose
+uniform vec4 uTint[MAX_MARKS + MAX_FANS]; // linear colour and dose; negative red encodes -1-slot
 layout(location = 0) out vec4 film;
 #if BYTE_FIELD
 uniform sampler2D uDyeLow, uFlowLow;
@@ -54,7 +54,8 @@ void main() {
         float d = footprint(padSpace(q, axis.xy), axis.w);
         float aa = clamp(0.27 * uTexel * uFieldSpan / m.z, 0.079, 0.32);
         float coat = 1.0 - smoothstep(-aa, aa, d);
-        dye = mix(dye, vec4(ink.rgb, 1.0), ink.a * coat);
+        vec3 pigment = ink.r < 0.0 ? coatInk(int(-1.0-ink.r)) : ink.rgb;
+        dye = mix(dye, vec4(pigment, 1.0), ink.a * coat);
       }
     }
     if (uDt > 0.0) {

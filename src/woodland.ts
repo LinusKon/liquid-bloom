@@ -1,11 +1,13 @@
 import { Sculpture, TAU, type Point } from './sculpt'
+import { approach, type Land } from './habitat'
 import { CELL, hash } from './space'
 
 const { abs, atan2, cos, hypot, max, min, PI, sin } = Math
 
-export function woodland(seed: number, ix: number, iz: number, floor: (x: number, z: number) => number,
+export function woodland(land: Land, ix: number, iz: number, floor: (x: number, z: number) => number,
   canopy?: Uint8Array) {
   const wood = new Sculpture()
+  const {seed}=land, passage=land.openHome && !iz && (ix===1 || ix===2)
   const key = hash(seed ^ 0x5eed17,ix,iz)
   let draw = 0
   const pick = (a: number, b: number) => a+(b-a)*hash(key,++draw,ix)/4294967296
@@ -119,6 +121,9 @@ export function woodland(seed: number, ix: number, iz: number, floor: (x: number
   if (nest) eyrie()
 
   function rosette(x: number, z: number, size: number, lush: boolean) {
+    // Leave a bright window below the nest. Low leaves belong at the
+    // roots; from the edge of the clearing one can see straight to the water.
+    if (first && passage && z<2 && abs(x)<5.5) size*=.42
     const p: Point = [x,floor(x,z)-.09,z], a = pick(0,TAU)
     for (let i=0;i<(lush ? 7 : 5);i++) {
       const length = size*pick(.62,1.13)
@@ -188,6 +193,12 @@ export function woodland(seed: number, ix: number, iz: number, floor: (x: number
   }
 
   function tree(x: number, z: number, big: boolean) {
+    if (passage && ix*CELL+x<58) {
+      const mid=approach(ix*CELL+x), gap=big ? 5.35 : 4.5
+      // The two groves frame an east-west opening, with room even for
+      // the three splayed buttresses. Don't move the high nest or orchid.
+      if (abs(z-mid)<gap) z=mid+((first ? z>0 : z>mid) ? gap : -gap)
+    }
     const base = floor(x,z)-.82, height = big ? pick(10.7,16.4) : pick(7.81,13.25)
     const id = pick(0,40), radius = big ? pick(.81,1.06) : pick(.46,.68)
     const lean = pick(-1.8,1.8), turn = pick(4.31,7.9), s = Math.sign(x)
@@ -283,7 +294,7 @@ export function woodland(seed: number, ix: number, iz: number, floor: (x: number
   const right = tree(pick(8.72,9.76),mouth-skew,true)
   const farLeft = tree(-pick(6.13,8.36),pick(-13.8,-12),true)
   const farRight = tree(pick(6.13,8.36),pick(-13.8,-12),true)
-  const inner = tree(-hand*pick(5.29,6.47),pick(-6.48,-4.09),true)
+  const inner = tree(-hand*(pick(5.29,6.47)+(first && passage ? 2.6 : 0)),pick(-6.48,-4.09),true)
   arch(left(.43),right(.43),true)
   arch(farLeft(.63),farRight(.62),true)
   arch((hand===1 ? left : right)(.64),inner(.53),false)

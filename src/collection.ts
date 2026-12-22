@@ -30,7 +30,15 @@ export const species = [
   {name:'Rain parasol', points:70,tier:3,low:'#092578',tint:'#06ded7',rim:'#aaffee'},
   {name:'Pearl cradle', points:75,tier:3,low:'#652076',tint:'#ffb9cf',rim:'#bafaff'},
   {name:'Phoenix bud',  points:80,tier:3,low:'#370957',tint:'#ff3517',rim:'#ffcd38'},
+  {name:'Dew tulip',    points:32,tier:2,low:'#7c1236',tint:'#ff9e33',rim:'#fff7bd'},
+  {name:'Prism cup',    points:32,tier:2,low:'#411b86',tint:'#6cbcfa',rim:'#ffcdfa'},
+  {name:'Silk star',    points:32,tier:2,low:'#8b2059',tint:'#ff5990',rim:'#c9fff0'},
+  {name:'Echo orchid',  points:32,tier:2,low:'#510491',tint:'#c184ff',rim:'#ffdef5'},
+  {name:'Sail lily',    points:32,tier:2,low:'#045b7b',tint:'#1edda5',rim:'#fff197'},
+  {name:'Charm bells',  points:32,tier:2,low:'#91315b',tint:'#ffac59',rim:'#ffdafa'},
 ] as const
+export const riverFlowers={tulip:25,prism:26,air:27,echo:28,glide:29,chime:30} as const
+export const bearsNectar=(kind: number)=>kind>=riverFlowers.tulip && kind<=riverFlowers.chime
 export const BOUQUET = 6
 export const CAPACITY = 8
 
@@ -85,6 +93,8 @@ export class Collection {
   // A plot remembers its first full bloom even after a transplant. Count
   // that same durable flag on old saves, never the number of 8/8 visits.
   completed = 0
+  private nectarFlowers = 0
+  get nectar() { return this.completed+this.nectarFlowers }
   private readonly store: (page:Page)=>void
 
   constructor(page: Page | null, store: (page:Page)=>void) {
@@ -189,6 +199,7 @@ export class Collection {
   private credit(kind: number) {
     this.discoveries.add(kind)
     this.points+=species[kind].points
+    if (bearsNectar(kind)) this.nectarFlowers++
   }
 
   private root(p: Cutting, at: Planting, garden=this.gardenOf(at)) {
@@ -221,8 +232,9 @@ export class Collection {
       if (!patch.size) this.planted.delete(key)
       p.at=undefined
     } else {
-      const {id,kind,gene}=flower
+      const {id,kind,gene,sap}=flower
       p={id,kind,gene,awarded:false}
+      if (sap) p.sap=sap
       this.picked.set(id,p)
     }
     this.bag.unshift(p)

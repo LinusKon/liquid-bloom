@@ -90,8 +90,17 @@ export class BloomAudio {
   private effects = .85
   private ambience = .72
   private voices = .92
+  private talking = false
 
   get narration() { return this.active ? this.sound?.voices : undefined }
+
+  // Make room for the words, without losing the beat or the sound of
+  // paint arriving. Subtitles alone never touch the player's mix.
+  speaking(talking: boolean) {
+    this.talking=talking
+    const s=this.sound
+    if (s) fade(s.music.gain,this.music*(talking ? .65 : 1),s.ctx.currentTime,talking ? .065 : .27)
+  }
 
   setMix(music: number, effects: number, ambience: number, voices: number): void {
     this.music = Math.min(1, Math.max(0, music))
@@ -101,7 +110,7 @@ export class BloomAudio {
     const s = this.sound
     if (!s) return
     const t = s.ctx.currentTime
-    fade(s.music.gain, this.music, t)
+    fade(s.music.gain, this.music*(this.talking ? .65 : 1), t)
     fade(s.effects.gain, this.effects, t)
     fade(s.ambience.gain, this.ambience, t)
     fade(s.voices.gain, this.voices, t)

@@ -58,7 +58,7 @@ void main() {
         return;
     }
     bool leaf=organ==1. || (kind==3 && blade);
-    float flutes=kind==11 ? 2. : kind==24 ? 4. : 5.;
+    float flutes=kind==11 ? 2. : kind==24 || kind==30 ? 4. : 5.;
     float across=blade ? uv.y*2.-1. : cos(TAU*uv.y*flutes);
     float w=abs(across);
     float distanceToLip=blade ? min(.57*(1.-w),1.-u) : 1.-u;
@@ -284,9 +284,34 @@ void main() {
         vec3 sap=mix(vBefore,vSap.rgb,arrival);
         float load=organ<1.5 ? .32+.28*vein : organ<3.5 ? .48+.24*vein-.17*edge : .16;
         float body=.91+.35*vein+.23*silk+.18*paintFlow.y+.18*edge;
+        // River blooms inherit their mother's stream. Keep only a sliver
+        // of the species colour along the folded lip or fluted mouth.
+        if (kind>=25 && kind<=30 && (organ==2. || organ==3.)) {
+            load=.97-.38*edge;
+            body*=.19+.83*smoothstep(.025,.59,root)+.22*vein;
+        }
         dye=mix(dye,sap*body,wet*load);
         dye+=sap*(.08+.21*vein+.78*surge)*wet;
         radiance+=surge*(.38+.49*vein);
+    }
+    // The enamel survives a transplant, even in a bed of one pigment.
+    if (kind>=28 && kind<=30 && (organ==2. || organ==3.)) {
+        float trim, recess;
+        if (kind==28) {
+            float eye=length(vec2(4.9*(u-.69),2.31*(w-.47)))+.064*paintFlow.y;
+            trim=1.-smoothstep(.045,.156,abs(abs(eye-.62)-.19));
+            recess=.69*(1.-smoothstep(.75,1.,eye))*(1.-trim);
+        } else if (kind==29) {
+            float seam=abs(across+.62*(1.-u*u));
+            trim=(1.-smoothstep(.027,.085,seam))*bladeMask;
+            recess=.56*bladeMask*(1.-smoothstep(.026,.091,abs(seam-.12)));
+        } else {
+            trim=smoothstep(.87,.97,u);
+            recess=gl_FrontFacing ? .82*(1.-trim) : .54*(1.-smoothstep(.026,.076,abs(u-.83)));
+        }
+        trim*=.48+.52*detail;
+        dye=mix(dye*(1.-recess),uBotany[kind*3+2].rgb,.82*trim);
+        radiance+=.25*trim;
     }
     float bell=organ==3. ? 1. : 0.;
     float tissue=blade ? 1. : bell*.76;

@@ -1,6 +1,7 @@
+import { abilities, blooms, gifts } from './gifts'
 import { Vector3, Vector4, type IUniform, type Scene } from 'three'
 import { Portrait } from './portrait'
-import { BOUQUET, CAPACITY, rarities, species, type Flower, type GardenPlot, type Visit } from './collection'
+import { bearsNectar, BOUQUET, CAPACITY, rarities, species, type Flower, type GardenPlot, type Visit } from './collection'
 import { Fieldbook, labelFlower } from './fieldbook'
 import { Flora } from './flora'
 import { PLOT_RADIUS } from './habitat'
@@ -10,6 +11,7 @@ import { apron } from './relief'
 import { Ritual } from './ritual'
 import { Seedlight } from './seedlight'
 import { Soil, runnerUniforms } from './soil'
+import type { Springs } from './springs'
 import type { Walk } from './walk'
 import type { Moment } from './welcome'
 import { type Animal, MAX_FRIENDS, Wildlife } from './wildlife'
@@ -18,7 +20,7 @@ import './harvest.css'
 const {sin,cos,abs,min}=Math
 const button=(id: string)=>document.querySelector<HTMLButtonElement>('#'+id)!
 const element=(id: string)=>document.getElementById(id)!
-const actions={KeyG:'garden',KeyN:'new-garden',KeyF:'pluck',KeyR:'plant',KeyQ:'hand',KeyT:'pet'} as const
+const actions={KeyG:'garden',KeyN:'new-garden',KeyF:'pluck',KeyR:'plant',KeyQ:'hand',KeyT:'pet',KeyC:'friends'} as const
 const offset=1.75
 
 interface Journey { phase: number; destination: Visit; trail?: Visit; garden?: GardenPlot }
@@ -28,9 +30,11 @@ export function growingSeason() {
 }
 
 export class Garden {
-  onMoment?: (key: Moment) => void
+  private readonly badges=gifts.map(kind=>({kind,icon:document.getElementById('power-'+kind)!,seconds:0}))
+  onMoment?: (key: Moment, detail: string) => boolean
   get browsing() { return this.preview || this.reading || this.portrait.active }
-  readonly field=new Meadow()
+  onFindBloom?: () => void
+  readonly field: Meadow
   readonly wildlife: Wildlife
   readonly portrait: Portrait
   private readonly flora: Flora
@@ -63,7 +67,7 @@ export class Garden {
   private preview=false
   private reason=''
   private until=0
-  private near=false
+  near=false
   private lastFocus?: Flower
   private visitor?: Animal
   private invitation?: Wildlife['invitation']
@@ -72,20 +76,39 @@ export class Garden {
   private lastFull=false
   private lastSpot=false
   private sawOrchid=false
+  private sawStream=false
   private readonly walk: Walk
   private readonly travel: (visit: Visit)=>void
   private readonly uniforms: Record<string,IUniform>
 
-  constructor(scene: Scene, uniforms: Record<string,IUniform>, lighting: string, walk: Walk, travel: (visit: Visit)=>void) {
+  constructor(scene: Scene, uniforms: Record<string,IUniform>, lighting: string, walk: Walk, private readonly springs: Springs,
+    travel: (visit: Visit)=>void) {
     this.walk=walk
+    this.field=new Meadow(springs)
+    walk.motion.gifts.onGift=kind=>this.message(abilities[kind]+' · 2 min',2.4)
+    springs.onBloom=(shape,flower,breed)=>{
+      const {journal}=walk, {name,note}=blooms[breed]
+      const first=journal.awakened===1 && !journal.collection.picked.has(flower.id)
+      const action=shape==='c' && breed==='tulip' ? 'Jump into the open cup' : note
+      this.message(name+' · '+action+'.'+(first ? ' You can pick flowers now.' : ''),6,true)
+      this.inventory()
+    }
+    springs.onLate=()=>this.message('Something rare has come up by your stream',4.6)
+    this.sawStream=walk.journal.awakened>0
     this.travel=travel
     this.uniforms=uniforms
-    this.book=new Fieldbook(walk.journal.seed)
+    this.book=new Fieldbook()
     this.flora=new Flora(scene,uniforms,lighting)
     this.soil=new Soil(scene,uniforms,lighting)
-    walk.paint.onFeed=(x,y,z,dye)=>this.field.feed(walk,this.soil,x,y,z,dye)
+    walk.paint.onFeed=(x,y,z,dye)=>{
+      if (springs.taste(x,y,z,dye)) {
+        this.sawStream=true
+        this.message('It opens for a moment. Lead a stream here to keep it open.',4.5,true)
+      } else this.field.feed(walk,this.soil,x,y,z,dye)
+    }
     this.portrait=new Portrait(uniforms)
     this.wildlife=new Wildlife(this.portrait.scene,uniforms,lighting)
+    this.field.swimmers=this.wildlife.swimmers
     scene.add(this.portrait.scene)
     this.light=new Seedlight(scene,uniforms)
     this.ritual=new Ritual(scene,uniforms)
@@ -145,7 +168,8 @@ export class Garden {
     })
   }
 
-  private message(text: string, duration=2.55) {
+  private message(text: string, duration=2.55, advice=false) {
+    this.art.classList.toggle('advice',advice)
     this.art.textContent=text
     this.art.hidden=false
     this.until=this.walk.time+duration
@@ -164,15 +188,18 @@ export class Garden {
       if (bag.length>1) this.hand.title+=' · Next flower (Q)'
       this.hand.setAttribute('aria-label',this.hand.title)
     }
-    this.book.collection(collection)
+    this.book.collection(collection,this.walk.journal.awakened)
     this.updateTitle()
   }
 
   private updateTitle() {
-    const {plot,points,canExpand}=this.walk.journal.collection
+    const {plot,points,canExpand,bag}=this.walk.journal.collection
+    const carrying=bag.length && bearsNectar(bag[0].kind) && !bag[0].awarded
     this.extra.hidden=!canExpand
-    this.shortcut.textContent=!plot ? 'Start a garden' : this.near ? 'My gardens' : 'Back to garden'
-    this.mark.textContent=plot && this.near ? `Garden · ${plot.count}/${CAPACITY}` : this.shortcut.textContent
+    this.shortcut.textContent=plot ? 'My gardens' : 'Garden'
+    this.mark.textContent=plot && this.near ? `Garden · ${plot.count}/${CAPACITY}` :
+      carrying ? plot ? 'Go to garden' : 'Grow garden' : this.shortcut.textContent
+    this.garden.classList.toggle('homecoming',!!carrying && !this.near)
     this.garden.title=!plot ? 'Choose a spot for your garden (G)' : this.near
       ? `Garden ${plot.order} · ${plot.count} of ${CAPACITY} planted · ${points} pts (G)` : `Return to Garden ${plot.order} (G)`
   }
@@ -225,6 +252,7 @@ export class Garden {
     const {collection}=this.walk.journal
     const {x,z}=this.center
     if (collection.plotAt(x,z,apron*2+.5)) return 'Walk a little further from your other garden'
+    if (world.rootedAt(x,z,PLOT_RADIUS+1.4)) return 'Leave the bloom and its spring some room'
     if (collection.onSite(x,z)>CAPACITY) return 'Choose a spot with fewer planted flowers'
     for (let i=0;i<13;i++) {
       const angle=i*Math.PI/6, r=i===12 ? 0 : PLOT_RADIUS
@@ -266,18 +294,23 @@ export class Garden {
     this.inventory()
     this.walk.save()
     sound.cue('root',1)
-    this.onMoment?.('bed')
     world.resonance.strike(this.center,.82)
     this.light.scatter(this.center,false)
-    if (site.filled) this.fullBloom(this.center)
-    else this.message(site.order===1 ? (this.touch.matches ? 'Pick a flower, then tap Plant' : 'F to pick · R to plant')
-      : `Garden ${site.order} · ${CAPACITY-site.count} open spots`,4)
+    if (site.filled) this.reward(this.center,'Garden full',1)
+    else if (site.order>1) this.message(`Garden ${site.order} · ${CAPACITY-site.count} open spots`)
+    else if (collection.bag.length) this.message(this.touch.matches ? 'Tap Plant to set it in the ring.' : 'Press R to plant it in the ring.',2.55,true)
+    else this.message(this.walk.journal.awakened ? 'Bring flowers here to plant them.' : 'Wake a sleeping bloom to start picking flowers.',4)
   }
 
-  private fullBloom(at: Vector3) {
+  private reward(at: Vector3, why: string, drops: number) {
     this.walk.sound.cue('nectar')
     this.nectar.collect(at)
-    this.message('Garden full · +1 nectar. Give it to a wild animal to make a friend.',5.2)
+    const {collection}=this.walk.journal
+    const label=`${why} · +${drops} nectar`
+    const first=collection.nectar===1 && this.onMoment?.('nectar','+1 nectar · Find a wild animal')
+    if (first || collection.canExpand && collection.plot?.count===CAPACITY && this.onMoment?.('full',label)) {
+      this.art.hidden=true
+    } else this.message(label+'. Give a drop to a wild animal to make a friend.',5.2,true)
   }
 
   fromMenu() {
@@ -352,7 +385,6 @@ export class Garden {
       sound.crossing(true,reduced)
     } else if (next>=1) {
       this.finishJourney()
-      if (trip.garden) this.onMoment?.('return')
       this.message(trip.garden ? `Garden ${trip.garden.order} · ${trip.garden.count}/${CAPACITY} planted` : 'Back on the trail')
     } else trip.phase=next
   }
@@ -361,6 +393,7 @@ export class Garden {
     const {walk,field}=this
     const {studio,controls,journal:{collection},sound,world}=walk
     if (!controls.interactive || studio.enabled) return
+    if (action!=='pluck') walk.releaseBloom()
     if (action==='fold-site' || action==='fold' || action==='fold-friends') { this.close(); return }
     if (action==='garden' || action==='ground-here') { this.goGarden(); return }
     if (this.preview) return
@@ -394,16 +427,17 @@ export class Garden {
         const welcome=this.wildlife.invite(a)
         if (!welcome) return
         if (welcome==='gift') this.nectar.share(a)
-        this.onMoment?.('friend')
-        this.message(welcome==='gift' ? `${a.name} loved the nectar and will walk with you` : `Welcome back, ${a.name}`,3)
+        const greeting=(welcome==='gift' ? 'Welcome, ' : 'Welcome back, ')+a.name
+        if (this.onMoment?.('friend',greeting)) this.art.hidden=true
+        else this.message(welcome==='gift' ? `${a.name} loved the nectar and will walk with you` : greeting,3)
       } else {
         if (action==='pet' && !this.wildlife.pet()) return
-        if (action==='pet') this.onMoment?.('company')
         if (a.station>=0) this.message(`${a.name} settles in beside you`,1.9)
         else if (friends.length>=MAX_FRIENDS) this.message('Your group is full. Say goodbye to a friend to make room.',3.5)
         else if (invitation==='return') this.message(`${a.name} remembers you. Invite them back for free.`)
         else if (invitation==='gift') this.message(`${a.name} likes you. Offer a drop of nectar to walk together.`)
-        else if (!this.wildlife.nectar) this.message(`Fill a garden to earn a drop of nectar for ${a.name}.`,3.35)
+        else if (collection.plot) this.message(`Plant a little flower from a woken bloom for nectar to share with ${a.name}.`,4)
+        else this.message(`${a.name} leans into your hand.`,2)
       }
       return
     }
@@ -419,24 +453,47 @@ export class Garden {
     // Resolve again for back-to-back inputs; a flower can only be removed once.
     field.update(walk,true)
     if (action==='pluck') {
-      const flower=field.focus
-      if (!flower) { this.message(field.high ? 'Shape a path up to the star orchid' : 'Move closer to a flower'); return }
+      if (!walk.motion.grounded || walk.motion.sliding) return
+      const mode=this.pickMode()
+      if (mode==='find') { this.onFindBloom?.(); return }
+      if (mode==='wake') {
+        controls.clear()
+        const {x,z}=this.springs.thirsty!.site
+        controls.look(Math.atan2(x-walk.feet.x,walk.feet.z-z),-.08)
+        studio.guide(this.springs.channel())
+        return
+      }
+      const gift=mode==='take' ? this.springs.offering : undefined
+      if (!gift) walk.releaseBloom()
+      const flower=gift?.flower ?? field.focus
+      if (!flower) {
+        this.message(field.high ? 'Climb or jump up to the star orchid' : walk.journal.awakened ?
+          'Move closer to a flower' : 'Wake a sleeping bloom to pick flowers.')
+        return
+      }
       if (!collection.pick(flower)) { this.message('Your bouquet is full · Plant one first'); return }
-      this.field.uproot(flower)
-      this.light.scatter(field.closest,true)
-      sound.cue('pluck',.8)
-      this.onMoment?.('pick')
       const {name,tier}=species[flower.kind]
-      this.message(`${name} · ${rarities[tier]} · ${collection.bag.length} of ${BOUQUET} in hand`,1.9)
+      if (gift) {
+        walk.releaseBloom(true)
+        const from=this.center.set(gift.site.x,gift.giftY,gift.site.z)
+        field.gather(flower.id,from,gift.shoot,walk.time)
+        this.light.scatter(from,true,flower.kind)
+        this.message(collection.plot ? 'Plant this little '+name+' in your garden for nectar.' :
+          'Start a garden and plant your '+name+' for nectar.',4.5,true)
+      } else {
+        field.uproot(flower)
+        this.light.scatter(field.closest,true)
+        this.message(`${name} · ${rarities[tier]} · ${collection.bag.length} of ${BOUQUET} in hand`,1.9)
+      }
+      sound.cue('pluck',.8)
     } else if (action==='plant') {
       const flower=collection.bag[0]
       if (!flower) { this.message('Pick a flower first'); return }
       if (field.full) { this.message('Garden full · Pick a flower to make room'); return }
       if (!field.room) { this.message('Find an open patch for the roots'); return }
-      const completed=collection.completed
+      const completed=collection.completed, before=collection.nectar
       const points=field.plant(walk,flower,this.soil)
       if (points===undefined) return
-      this.onMoment?.('planting')
       const {name,tier}=species[flower.kind]
       this.light.scatter(field.spot,false,points ? flower.kind : undefined)
       world.resonance.strike(field.spot,points ? .69 : .36)
@@ -444,12 +501,27 @@ export class Garden {
         sound.harvest(tier)
         this.book.earn(flower.kind,field.spot,walk.time)
       } else sound.cue('root',.58)
-      if (collection.completed>completed) this.fullBloom(field.spot)
+      if (collection.nectar>before) this.reward(field.spot,collection.completed>completed ? 'Garden full' : name,collection.nectar-before)
       else if (points) {
         this.message(`+${points} pts · ${name} · ${collection.points} total`)
+      } else if (!field.inBed && !flower.awarded && bearsNectar(flower.kind)) {
+        this.message('Growing in the wild. You can move it to your garden for nectar.',4)
       } else this.message(`${name} ${field.inBed ? 'replanted' : 'planted in the wild'}`)
     }
     this.inventory()
+  }
+
+  pickMode() {
+    const {springs,field:{focus},walk:{feet,journal}}=this, gift=springs.offering
+    // Personal plants take priority: it must be possible to make room in
+    // a full garden, even one right next to a sleeping bloom.
+    if (focus && 'at' in focus) return 'pick'
+    if (gift && gift.distance<9.5 && feet.y>gift.drinker.y-4 && feet.y<gift.bloom.heart+3 &&
+        !journal.collection.picked.has(gift.flower.id)) return 'take'
+    if (focus) return 'pick'
+    if (springs.thirsty) return 'wake'
+    if (springs.sleeping && !springs.blooming && this.onFindBloom && !this.field.inBed && !this.field.high) return 'find'
+    return ''
   }
 
   private prompts() {
@@ -465,10 +537,14 @@ export class Garden {
       this.art.hidden=true
       this.art.classList.remove('arrive')
     }
-    if (!field.high) this.sawOrchid=false
-    else if (!this.sawOrchid && this.art.hidden && !this.preview && !this.reading) {
+    if (field.high && !this.sawOrchid && this.art.hidden && !this.preview && !this.reading &&
+        walk.controls.pitch>.02 && !walk.studio.enabled) {
       this.sawOrchid=true
-      this.message(this.touch.matches ? 'Star orchid above · Lift the ground with Shape → Pull, then jump' : 'Star orchid above · Press 2 to lift the ground, then jump',4.7)
+      this.message('Star orchid above. Try jumping after visiting an Echo Orchid or a Gravity Flower.',4.7)
+    }
+    if (this.springs.thirsty && !this.sawStream && this.art.hidden && !this.preview && !this.reading) {
+      this.sawStream=true
+      this.message('Lead the stream to its roots. The first bloom you wake lets you pick flowers.',4,true)
     }
     if (this.friendCount!==this.wildlife.friends.length || this.stock!==this.wildlife.nectar) {
       this.friendCount=this.wildlife.friends.length
@@ -478,10 +554,22 @@ export class Garden {
     const hide=this.preview || this.reading || walk.motion.run>.6 || !walk.motion.grounded || walk.motion.sliding
     if (this.tools.hidden!==hide) this.tools.hidden=hide
     if (hide) return
-    if (field.focus!==this.lastFocus) {
-      this.lastFocus=field.focus
-      this.pick.hidden=!field.focus
-      if (field.focus) labelFlower(this.pick,field.focus.kind,true)
+    const mode=this.pickMode(), focus=mode==='take' ? this.springs.offering!.flower : field.focus
+    if (mode!==this.pick.dataset.action || focus!==this.lastFocus) {
+      this.lastFocus=focus
+      this.pick.hidden=!mode
+      this.pick.dataset.action=mode
+      if (focus) labelFlower(this.pick,focus.kind,true)
+      if (mode==='take' || mode==='find' || mode==='wake') {
+        if (!focus) delete this.pick.dataset.tier
+        const label=mode==='take' ? 'Take '+species[focus!.kind].name : mode==='find' ? 'Find a bloom' : 'Wake bloom'
+        const note=document.createElement('em')
+        note.textContent=mode==='take' ? 'Plant for nectar' : mode==='find' ?
+          this.walk.journal.awakened ? 'Follow the trail' : 'Wake one to pick flowers' : 'Guide the stream'
+        this.pick.querySelector('span')!.replaceChildren(label,note)
+        this.pick.title=label+' · '+note.textContent
+        this.pick.setAttribute('aria-label',this.pick.title)
+      }
     }
     const {visitor,invitation}=this.wildlife
     if (visitor!==this.visitor || invitation!==this.invitation) {
@@ -512,7 +600,7 @@ export class Garden {
       this.lastSpot=field.hasSpot
       this.plant.hidden=earn<0
       this.plant.disabled=!field.room
-      this.plant.querySelector('span')!.textContent=field.full ? 'Full' : !field.room ? field.hasSpot ? 'No room' : 'Find soil' :
+      this.plant.querySelector('span')!.textContent=field.full ? 'Full' : !field.room ? field.hasSpot ? 'Move a step' : 'Find soil' :
         earn>0 ? `Plant +${earn}` : 'Plant'
     }
   }
@@ -529,6 +617,7 @@ export class Garden {
       uPlot.set(site.x-origin.x,site.y,site.z-origin.z,this.preview ? this.reason ? -1 : 1 : 2)
     } else uPlot.w=0
     uniforms.uSoilTime.value=walk.reduced ? 10 : min(10,uniforms.uSoilTime.value+dt)
+    this.wildlife.gather(this.springs.banks,walk.time)
     this.wildlife.update(dt,walk)
     field.update(walk,active && !this.preview && !this.reading)
     this.soil.update(walk)
@@ -538,5 +627,13 @@ export class Garden {
     this.nectar.update(walk,dt)
     this.book.update(walk)
     if (active) this.prompts()
+    for (const badge of this.badges) {
+      const n=Math.ceil(walk.motion.gifts.left[badge.kind])
+      if (n===badge.seconds) continue
+      badge.seconds=n
+      badge.icon.toggleAttribute('hidden',n===0)
+      badge.icon.style.setProperty('--left',String(n))
+      badge.icon.setAttribute('aria-label',abilities[badge.kind]+' · '+n+' seconds')
+    }
   }
 }

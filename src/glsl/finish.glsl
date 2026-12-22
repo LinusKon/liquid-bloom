@@ -34,15 +34,16 @@ vec3 shutter(vec2 uv, vec3 base, float z) {
     vec3 sum = base*1.24;
     float weight = 1.24;
     float tolerance = 1.-z+.00042;
-    for (int i=-taps;i<=taps;++i) {
-        if (i==0) continue;
+    // Opposite samples share their shutter weight, not the depth test.
+    for (int i=1;i<=taps;++i) {
         float a = float(i)*spacing;
-        vec2 at = uv+path*a;
-        vec4 sampleColor = textureLod(uScene,at,0.);
-        float dz = abs(textureLod(uDepth,at,0.).r-z);
-        float w = (1.-a*a*2.05)*sampleColor.a*(1.-smoothstep(.07,.29,dz/tolerance));
-        sum += w*sampleColor.rgb;
-        weight += w;
+        vec2 offset = path*a;
+        vec4 before = textureLod(uScene,uv-offset,0.);
+        vec4 after = textureLod(uScene,uv+offset,0.);
+        vec2 depth = vec2(textureLod(uDepth,uv-offset,0.).r,textureLod(uDepth,uv+offset,0.).r);
+        vec2 w = (1.-a*a*2.05)*vec2(before.a,after.a)*(1.-smoothstep(.07,.29,abs(depth-z)/tolerance));
+        sum += w.x*before.rgb+w.y*after.rgb;
+        weight += w.x+w.y;
     }
     return mix(base,sum/weight,smoothstep(1.18,2.85,span));
 }
@@ -89,7 +90,7 @@ void main() {
     base=immerse(base,uv,depth);
     vec4 light = texture(uGlow,uv);
     float beam=light.a-.5;
-    vec3 shaft=mix(vec3(1.,.566,.254),vec3(.91,.76,.43),.66*uDusk.x+.48*uDusk.y);
+    vec3 shaft=vec3(1.,.566,.254)+uDusk.x*vec3(-.44,.32,.64)+uDusk.y*vec3(-.07,.19,.17)+uDusk.z*vec3(-.61,-.1,.73);
     // Scattering belongs in front of the surface, before exposure, not in
     // the bloom threshold. Blocked rays retain cool, legible shadow detail.
     base*=1.+vec3(.74,.60,.43)*min(0.,beam);

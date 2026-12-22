@@ -1,12 +1,13 @@
-import { Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector3, Vector4, type IUniform } from 'three'
+import { Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector3, type IUniform } from 'three'
+import coatInk from './glsl/coat.glsl?raw'
 import type { Walk } from './walk'
 import { animalKinds, type Animal, type Wildlife } from './wildlife'
 import backdrop from './glsl/portrait.glsl?raw'
 
 const { sin,cos,min,max }=Math
-const heights=[.81,.712,.548,.655,.693,.727,.822,.685]
+const heights=[.81,.712,.386,.673,.565,.759,.822,.685,.724,.503,.519,.765]
 // Keep both wing tips and the fox's entire brush in portrait orientation.
-const breadth=[3.65,4.69,4.95,3.68,4.27,4.37,3.67,4.58]
+const breadth=[3.65,5.51,5.39,4.1,4.27,4.37,3.67,4.58,3.81,5.98,4.13,4.89]
 
 // The wildlife meshes live in a subscene. Render that same subscene alone
 // for a sitting; no second renderer, geometry cache or saved animal pose.
@@ -17,7 +18,7 @@ export class Portrait {
   private readonly leave=document.getElementById('portrait-close')!
   private readonly aim=new Vector3()
   private readonly paper={value:0}
-  private readonly spill={value:new Vector4()}
+  private readonly spill={value:new Vector3()}
   private sitter?:Animal
   private angle=0
   private rise=0
@@ -32,11 +33,11 @@ export class Portrait {
     camera.layers.enable(3)
     const sweep=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
       depthWrite:false,
-      uniforms:{uStyle:this.paper,uSpill:this.spill,uNoise:uniforms.uNoise,
+      uniforms:{uStyle:this.paper,uSpill:this.spill,uNoise:uniforms.uNoise,uCoats:uniforms.uCoats,
         uEyeWorld:{value:camera.matrixWorld},uProjectionInv:{value:camera.projectionMatrixInverse}},
       vertexShader:`varying vec2 vUv;
         void main(){vUv=uv;gl_Position=vec4(position.xy,1.,1.);}`,
-      fragmentShader:backdrop,
+      fragmentShader:coatInk+backdrop,
     }))
     sweep.layers.set(3)
     sweep.frustumCulled=false
@@ -82,7 +83,7 @@ export class Portrait {
   // The game animation clock still drives breath, ears, curls and blinks.
   select(a:Animal,angle:number,rise=.146) {
     this.angle=angle; this.rise=rise
-    this.sitter={...a,pace:0,step:0,swing:0,jump:0,pop:0,skim:0,onBed:false,
+    this.sitter={...a,pace:0,step:0,swing:0,jump:0,pop:0,skim:0,swim:0,bask:0,onBed:false,
       yaw:0,slopeX:0,slopeZ:0,look:0,sniff:0,petAge:2,interest:0}
     this.paper.value=a.kind
   }
@@ -100,17 +101,21 @@ export class Portrait {
     const {world,time,reduced}=walk, scale=a.size
     // The orbit has its own dry floor, not the pressure texture under the
     // walker. Only the sitter's wet pigment bounces onto the paper.
-    const {pigment,wet,stain}=a.soak
-    const bounce=.22*wet*stain
-    this.spill.value.set(pigment.r*bounce,pigment.g*bounce,pigment.b*bounce,scale)
+    const {slot,wet,stain}=a.soak
+    this.spill.value.set(slot,.22*wet*stain,scale)
     const origin=world.origin
     a.x=origin.x; a.z=origin.z; a.y=0
     this.aim.set(0,heights[a.kind]*scale,0)
-    const aspect=walk.camera.aspect
-    const distance=scale*max(a.kind===0 || a.kind===7 ? 4.51 : 4.12,breadth[a.kind]/aspect)
+    const aspect=walk.camera.aspect, up=sin(rise), forward=cos(rise)
     camera.aspect=aspect
     camera.updateProjectionMatrix()
-    camera.position.set(sin(angle)*cos(rise),sin(rise),cos(angle)*cos(rise)).multiplyScalar(distance).add(this.aim)
+    // Looking down, the otter's low tail can leave the bottom of a wide
+    // screen. Project the nearest floor corner through the vertical FOV.
+    const focal=camera.projectionMatrix.elements[5]
+    const radius=a.kind===9 ? 1.49 : a.kind===10 || a.kind===11 ? 1.02 : 0
+    const floor=radius*(forward+up*focal)+heights[a.kind]*(forward*focal-up)
+    const distance=scale*max(a.kind===0 || a.kind===7 ? 4.51 : 4.12,breadth[a.kind]/aspect,floor)
+    camera.position.set(sin(angle)*forward,up,cos(angle)*forward).multiplyScalar(distance).add(this.aim)
     camera.lookAt(this.aim)
     camera.updateMatrixWorld()
     a.look=.16*sin(angle)*max(0,cos(angle))

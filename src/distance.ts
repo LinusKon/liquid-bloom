@@ -1,10 +1,11 @@
 import {
   BufferAttribute, BufferGeometry, CustomBlending, DataTexture, LinearFilter, Mesh,
-  OneMinusSrcAlphaFactor, OneFactor, RGFormat, ShaderMaterial, SrcAlphaFactor,
+  OneMinusSrcAlphaFactor, OneFactor, ShaderMaterial, SrcAlphaFactor,
   type IUniform, type Vector3,
 } from 'three'
+import { dyesByPlace, influence, type Land } from './habitat'
 import { relief } from './relief'
-import { CELL } from './space'
+import { CELL, cellOf, SINK } from './space'
 import type { World } from './world'
 import ridges from './glsl/ridges.glsl?raw'
 
@@ -27,15 +28,15 @@ export function recede(vertex: string) {
 #undef main
 void main() {
     float d=distance(modelMatrix[3].xz,uWalker.xz);
-    if (d>=109.) {
+    if (d>=${SINK.end}.) {
         gl_Position=vec4(0.,0.,2.,1.);
         return;
     }
     sculpture();
-    if (d>76.) {
+    if (d>${SINK.start}.) {
         float bed=altitude(textureLod(uHighlands,chart(vPos.xz),0.));
-        float fall=smoothstep(76.,109.,d);
-        vPos.y=mix(vPos.y,min(vPos.y,bed-4.),fall)-42.*fall*fall*fall*fall;
+        float fall=smoothstep(${SINK.start}.,${SINK.end}.,d);
+        vPos.y=mix(vPos.y,min(vPos.y,bed-4.),fall)-${SINK.depth}.*fall*fall*fall*fall;
         gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.);
     }
 }`
@@ -100,15 +101,15 @@ export class Distance {
   private readonly heights=new Float32Array(side*side)
   private readonly data=new Uint8Array(side*side*4)
   private readonly atlas=new DataTexture(this.data,side,side)
-  private readonly skyline=new Uint8Array(side*side*2)
-  private readonly visibility=new DataTexture(this.skyline,side,side,RGFormat)
+  private readonly skyline=new Uint8Array(side*side*4)
+  private readonly visibility=new DataTexture(this.skyline,side,side)
   private readonly west: number
   private readonly units: number
   private readonly outside: number
   private x=Infinity
   private z=Infinity
 
-  constructor(private readonly seed: number, uniforms: Record<string,IUniform>, lighting: string) {
+  constructor(private readonly land: Land, uniforms: Record<string,IUniform>, lighting: string) {
     this.atlas.minFilter=this.atlas.magFilter=LinearFilter
     uniforms.uHighlands={value:this.atlas}
     const sun:Vector3=uniforms.SUN.value
@@ -160,12 +161,24 @@ export class Distance {
       const to=Math.max(0,-shift), from=Math.max(0,shift)
       h.copyWithin(to,from)
       data.copyWithin(4*to,4*from)
+      this.skyline.copyWithin(4*to,4*from)
     }
     for (let j=0;j<side;j++) {
       const z=this.z+(j-half)*step
       for (let i=0;i<side;i++) {
         const k=j*side+i
-        if (j<back || j>=front || i<left || i>=right) h[k]=relief(this.seed,this.x+(i-half)*step,z)
+        if (j>=back && j<front && i>=left && i<right) continue
+        const x=this.x+(i-half)*step
+        h[k]=relief(this.land,x,z)
+        // Pack premultiplied pigment and its reach into the two spare
+        // channels of the light map. No extra sampler or per-frame survey.
+        let weight=0, row=0
+        for (const p of this.land.area(cellOf(x),cellOf(z)).basins) {
+          const w=influence(p,x,z)
+          weight+=w; row+=w*dyesByPlace[p.kind]
+        }
+        this.skyline[4*k+2]=Math.round(255*row/(8*Math.max(1,weight)))
+        this.skyline[4*k+3]=Math.round(255*Math.min(1,weight))
       }
     }
     // RG encodes metres at 1/1024 precision; BA stores the two horizontal
@@ -187,17 +200,17 @@ export class Distance {
     // incurs no systematic rounding drift along an unobstructed light ray.
     const {skyline:map,west,units}=this
     for (let i=0;i<side;i++) {
-      map[2*i]=0
-      map[2*i+1]=Math.round(units*h[i])
+      map[4*i]=0
+      map[4*i+1]=Math.round(units*h[i])
     }
     for (let j=1;j<side;j++) {
-      const row=(j-1)*side*2
+      const row=(j-1)*side*4
       let left=Math.max(map[row],map[row+1])
       for (let i=0;i<side;i++) {
-        const k=row+2*i, next=k+side*2
+        const k=row+4*i, next=k+side*4
         const above=Math.max(map[k],map[k+1])
         map[next]=Math.max(0,Math.round(above+(left-above)*west-drop))
-        map[next+1]=Math.round(units*h[next/2])
+        map[next+1]=Math.round(units*h[next/4])
         left=above
       }
     }

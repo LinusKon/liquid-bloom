@@ -7,11 +7,12 @@ import { floatIslands, moor, restOnIsland } from './drift'
 import type { Drops } from './drops'
 import type { LacquerField } from './field'
 import { FALL_Z, heart, roots } from './flower'
+import type { Mass } from './form'
 import { home, Journal } from './journal'
 import { HONEYWOOD, woodlandWeight } from './habitat'
 import type { Lenses } from './lenses'
 import { Motion } from './motion'
-import { CELL, coastline, coastStart, OPAL_GROTTO, PETAL_DRIFT, TIDAL_HARPS } from './space'
+import { CELL, coastline, coastStart, foldStart, OPAL_GROTTO, PETAL_DRIFT, TIDAL_HARPS } from './space'
 import { Studio } from './studio'
 import { Transfer } from './transfer'
 import type { World } from './world'
@@ -19,6 +20,7 @@ import type { World } from './world'
 const { clamp, damp, smoothstep } = MathUtils
 const { sin, cos, exp, hypot, max, min, abs } = Math
 const down = new Vector3(0,-1,0)
+const bloomSamples=[[0,.45],[0,1],[0,.05],[.83,.9],[-.83,.9]]
 
 // Exact damped spring over one camera tick. A change in the target is not
 // itself a camera velocity. A cut (dt = 0) always seats the rig immediately.
@@ -70,6 +72,8 @@ export class Walk {
   private titleAngle = 0
   private nextStrike = 0
   private readonly mix: Soundscape = {canopy:0,falls:0,pan:0,opening:0,stirring:0,run:0,slide:0}
+  // The loudest fall of the streams nearby, besides the curtain of the cove.
+  readonly rill = {falls:0,pan:0}
   private readonly pick = new Raycaster()
   private readonly pivot = new Vector3()
   private readonly arm = new Vector3()
@@ -96,6 +100,11 @@ export class Walk {
   private restTime = 0
   private overlook = 0
   private tending = 0
+  private readonly channelCenter=new Vector3()
+  private channelRange=0
+  private channelAngle=1.28
+  private channelTurn=0
+  private bloomView?: { since:number; from:Vector3; to:Vector3; range:number; rise:number; turn:number; yaw:number; pitch:number; zoom:number; taken?:number }
   time = 0
 
   get pressing() { return this.held }
@@ -127,6 +136,10 @@ export class Walk {
     } else if (journal.seed===HONEYWOOD) {
       this.feet.set(64,0,7.1)
       this.controls.look(0,-.14)
+    } else if (foldStart(journal.seed) && journal.land.area(-2,0).core) {
+      this.feet.set(-2*CELL+13.3,3,0)
+      this.motion.heading=-Math.PI*.5
+      this.controls.look(this.motion.heading,-.035)
     } else if (journal.seed!==Journal.initialSeed) {
       // Enter a freshly requested world on an open bank, looking into its
       // first valley. The origin is always reachable via Back to cove.
@@ -162,11 +175,46 @@ export class Walk {
     this.cameraRig(0)
   }
 
+  // Explicit rescue only. A free spot just behind a root can drop the
+  // walker straight back into it. Prefer a level exit in view with room
+  // for the next stride, tested with the same sweep as an ordinary walk.
+  clearGround(): Visit | undefined {
+    const {world,feet,controls:{yaw,pitch},motion:{heading:facing}}=this
+    const {shore,origin}=world, p=new Vector3(), aheadX=sin(yaw), aheadZ=-cos(yaw)
+    let best: Visit | undefined, cost=Infinity
+    for (const r of [1.6,2.6,4,6,9,14,21]) {
+      if (r>=cost) break
+      for (let j=0;j<16;j++) {
+        const turn=2.39996*j, angle=yaw+turn
+        const x=feet.x+r*sin(angle), z=feet.z-r*cos(angle), y=world.groundAt(x,z)
+        let d=r+2*abs(y-feet.y)+1.6*(1-cos(turn))
+        if (d>=cost || !shore.clearStep(p.set(x,y,z).sub(origin))) continue
+        let room=0
+        for (let k=0;k<10 && room<1.4;k++) {
+          const px=p.x, pz=p.z
+          const next=shore.slide(p,.16*aheadX,.16*aheadZ,false,0)
+          const gain=(p.x-px)*aheadX+(p.z-pz)*aheadZ
+          if (gain<.02 || next<p.y-.32) break
+          p.y=next
+          room+=gain
+        }
+        d+=4*max(0,1.4-room)
+        if (d>=cost) continue
+        cost=d
+        best={x,y,z,yaw,pitch,facing}
+        if (cost<2.1) return best
+      }
+    }
+    return best
+  }
+
   relocate(visit?: Visit) {
     this.controls.clear()
     this.gardenView=false
     this.overlook=0
     this.tending=0
+    this.studio.framing=0
+    this.bloomView=undefined
     if (visit) this.feet.set(visit.x,visit.y,visit.z)
     else this.feet.copy(this.entrance)
     this.motion.heading=visit?.facing ?? 0
@@ -222,8 +270,8 @@ export class Walk {
     this.incline.follow(slope,9.6,dt)
   }
 
-  private clearance(angle: number, distance: number) {
-    const { yaw }=this.controls, { shore }=this.world
+  private clearance(angle: number, distance: number, yaw: number) {
+    const {shore}=this.world
     this.arm.set(-sin(yaw)*cos(angle),sin(angle),cos(yaw)*cos(angle))
     let reach=shore.cast(this.pivot,this.arm,distance+.19,'camera')
     // Cover both edges of the near plane; a thin stem can miss the centre ray.
@@ -238,9 +286,8 @@ export class Walk {
 
   // Find the lowest unobstructed orbit over a ridge. The upper bound is
   // vertical; testing only the continuous bed avoids chasing moving petals.
-  private aboveGround(desired: number, range: number) {
+  private aboveGround(desired: number, range: number, yaw: number) {
     const {shore}=this.world
-    const {yaw}=this.controls
     const dx=-sin(yaw), dz=cos(yaw)
     this.probe.copy(this.pivot)
     this.probe.y-=.24
@@ -254,6 +301,45 @@ export class Walk {
       else high=a
     }
     return high
+  }
+
+  // The water has just reached the roots. Keep the very same focus as the
+  // hand lifts off, then lower the camera to meet the rising flower.
+  watchBloom({x,y,z}: {x:number; y:number; z:number}, rise: number, subject: Mass) {
+    const {yaw,pitch,zoom}=this.controls, {shore,origin}=this.world
+    // Frame the new flower below the subtitles, also on a short phone in
+    // landscape. The walking camera and the visible horizon stay unchanged.
+    const top=this.camera.aspect<1 ? 160 : 106
+    const headroom=(rise+3.9)*max(0,top/innerHeight-.1)
+    const to=new Vector3(x,y+rise*.5+1.39+headroom,z), range=this.bloomRange(rise)
+    // Once per awakening, check sight lines to the foot, middle and
+    // future crown. Prefer the player's side and the shortest clear arc.
+    let turn=0, best=Infinity
+    for (const angle of [0,-.4,.4,-.7,.7,-1,1,-1.3,1.3]) {
+      const s=sin(yaw+angle), c=cos(yaw+angle)
+      const eye=this.probe.set(-s*cos(.3),sin(.3),c*cos(.3)).multiplyScalar(range).add(to).sub(origin)
+      let loss=0
+      for (const [side,h] of bloomSamples) {
+        const ray=this.arm.set(x+side*c,y+.67+(rise+2.16)*h,z+side*s).sub(origin).sub(eye)
+        const length=ray.length()
+        shore.cast(eye,ray.multiplyScalar(1/length),length-.23,'camera')
+        if (shore.target && shore.target!==subject) loss+=side ? 1 : 3
+        if (loss>=best) break
+      }
+      if (loss<best) { best=loss; turn=angle }
+      if (!loss) break
+    }
+    this.bloomView={since:this.time,from:this.channelCenter.clone(),to,range:this.channelRange,rise,turn,yaw,pitch,zoom}
+  }
+
+  private bloomRange(rise: number) {
+    const span=max((rise+3.9)/.65,5.7/(.83*this.camera.aspect))
+    return max(6,span/(2*Math.tan(this.camera.fov*Math.PI/360)))
+  }
+
+  releaseBloom(taking=false) {
+    if (taking && this.bloomView && !this.reduced) this.bloomView.taken=this.time
+    else this.bloomView=undefined
   }
 
   private cameraRig(dt: number) {
@@ -286,7 +372,7 @@ export class Walk {
     const planting=this.journal.collection.bag.length && controls.active && !this.studio.enabled && !garden && motion.grounded
       ? (1-smoothstep(motion.pace,.28,.82))*(1-smoothstep(abs(controls.pitch+.13),.15,.44)) : 0
     this.tending=this.reduced || !dt ? 0 : damp(this.tending,planting,4.8,dt)
-    const range=(6.25+portrait*1.76+.32*run-.56*slide+.24*floating+this.overlook*(2.54+portrait*2.65)+this.tending*.48)*controls.zoom
+    let range=(6.25+portrait*1.76+.32*run-.56*slide+.24*floating+this.overlook*(2.54+portrait*2.65)+this.tending*.48)*controls.zoom
     const target=local.y+.845-.17*floating-.2*slide
     // Carry the vertical velocity across touchdown. Switching immediately
     // to the walking rate on impact would amplify the last falling step.
@@ -295,32 +381,69 @@ export class Walk {
     this.pivot.set(local.x+sway*cos(controls.yaw),pivotY,local.z+sway*sin(controls.yaw))
     const offset=.174+portrait*.12-.039*slide
     const ordinary=offset-controls.pitch-this.incline.value+.4*this.tending
-    const desired=min(1.552,ordinary+this.overlook*(max(ordinary,1.04)-ordinary))
-    const lift=this.aboveGround(desired,range)-desired
+    let desired=min(1.552,ordinary+this.overlook*(max(ordinary,1.04)-ordinary))
+    // The two marks and the subsequent unfurling share one pivot. Moving,
+    // looking or doing anything else returns the lens to the walker.
+    const {studio}=this, line=studio.channel
+    let view=this.bloomView
+    if (view && (this.time-(view.taken ?? view.since)>(view.taken ? 1.32 : 10) || studio.enabled || garden || !controls.interactive ||
+        controls.move.lengthSq() || !motion.grounded || controls.zoom!==view.zoom ||
+        abs(view.yaw-controls.yaw)+abs(view.pitch-controls.pitch)>.15 || controls.stirring)) {
+      view=this.bloomView=undefined
+    }
+    const framing=line || view ? 1 : 0
+    const k=studio.framing=view?.taken ? 1-smoothstep(this.time-view.taken,.07,1.3) :
+      this.reduced || !dt || abs(studio.framing-framing)<.002 ? framing :
+      damp(studio.framing,framing,line ? 7 : 3.9,dt)
+    if (line) {
+      const {from,to}=line
+      this.channelCenter.lerpVectors(from,to,.5)
+      const width=abs((to.x-from.x)*cos(controls.yaw)+(to.z-from.z)*sin(controls.yaw))
+      const span=max(width/(.76*camera.aspect),from.distanceTo(to)/(innerHeight<500 ? .52 : .66))
+      this.channelRange=max(6,.9+span/(2*Math.tan(fov*Math.PI/360)))
+      this.channelAngle=1.28
+      this.channelTurn=0
+    } else if (view) {
+      const reveal=this.reduced ? 1 : smoothstep(this.time-view.since,0,2.45)
+      this.channelCenter.lerpVectors(view.from,view.to,reveal)
+      this.channelRange=view.range+reveal*(this.bloomRange(view.rise)-view.range)
+      this.channelAngle=1.28-reveal*.98
+      this.channelTurn=view.turn*reveal
+    }
+    if (k) {
+      range+=(this.channelRange-range)*k
+      this.pivot.lerp(this.probe.subVectors(this.channelCenter,this.world.origin),k)
+      if (view?.taken) this.pivot.y+=2.25*sin(k*Math.PI)
+      desired+=(this.channelAngle-desired)*k
+    }
+    const yaw=controls.yaw+this.channelTurn*k
+    const lift=this.aboveGround(desired,range,yaw)-desired
     this.lift=dt ? damp(this.lift,lift,lift>this.lift ? 15 : 4,dt) : lift
     let angle=min(1.552,desired+this.lift)
-    let free=this.clearance(angle,range)
+    let free=this.clearance(angle,range,yaw)
     if (free<3.3 && lift>this.lift) {
       this.lift=lift
       angle=desired+lift
-      free=this.clearance(angle,range)
+      free=this.clearance(angle,range,yaw)
     }
     // A wall directly behind the shoulders would drive the lens inside the
     // character. Ease in, then cut away the foreground, including for picking.
-    const stop=min(range,max(3.28,free))
+    const stop=min(range,max(3.28,range*k,free))
     // Occluders are cut from the first frame. A leaf crossing for only
     // two or three frames shouldn't yank the lens a metre towards the face.
-    const distance=this.boom.follow(stop,stop<this.boom.value ? 13 : 9,dt)
-    this.world.shore.cut=free<distance-.05 ? distance-.29 : 0
+    const distance=this.boom.follow(stop,stop<this.boom.value ? 13 : 9,k ? 0 : dt)
+    // Starting the clearance rays *inside* a cup hits its petals. Leave
+    // space for the whole plant, not just the usual shoulder clearance.
+    this.world.shore.cut=view ? k*max(0,distance-2.35) : free<distance-.05 ? distance-.29 : 0
     camera.position.copy(this.pivot).addScaledVector(this.arm,distance)
     const margin=this.studio.enabled ? min(.26,86/innerHeight) : !controls.active ? portrait*.17 : 0
-    this.framing=dt ? damp(this.framing,margin,8,dt) : margin
-    const frame=offset*min(1,distance/4.55)-this.framing
+    this.framing=dt && !this.reduced ? damp(this.framing,margin,8,dt) : margin
+    const frame=(offset*min(1,distance/4.55)-this.framing)*(1-k)-.06*k
     const roll=shake*.005*cos(stride)-bank*(.023*run+.023*slide)
     const impact=.0023*shake*(sin(2*stride)-.62*weight)
     const drift=!controls.active && !this.journal.visit && !this.reduced ? .079*sin(this.time*.18) : 0
     this.titleAngle=this.reduced ? 0 : damp(this.titleAngle,drift,4.2,dt)
-    camera.rotation.set(clamp(frame-angle+impact,-1.55,.36),-controls.yaw+this.titleAngle,roll)
+    camera.rotation.set(clamp(frame-angle+impact,-1.55,.36),-yaw+this.titleAngle,roll)
     if (!controls.active && !this.journal.visit && this.journal.seed===TIDAL_HARPS && this.world.origin.z===-64) {
       // The bridge is edge-on from the playable approach. See the whole
       // instrument from across the ravine before stepping onto the bank.
@@ -338,13 +461,20 @@ export class Walk {
       // A jump a fraction after leaving a ledge pulls on that ledge, not on
       // the floor now visible below it.
       this.planted.copy(feet)
-      this.plantedOnBed=world.shore.onBed
+      this.plantedOnBed=world.shore.onBed || world.shore.underfoot?.kind==='pool'
       this.plantedSlope.copy(motion.incline)
     }
+    const river=motion.water
+    motion.flowing=controls.interactive && !controls.carving && !this.studio.enabled && !this.gardenView &&
+      motion.grounded && world.shore.onBed && world.currents.at(feet.x,feet.y,feet.z,river)
+    if (motion.flowing) { river.z-=feet.x; river.w-=feet.z }
     const jump=controls.takeJump(motion.canJump,dt)
-    const launch=controls.takeSlide(motion.canSlide && !jump,dt)
+    const glide=motion.gifts.left.glide>0 && controls.interactive && !this.studio.enabled && !controls.browsing
+    const launch=controls.takeSlide(motion.canSlide && !jump,dt,motion.flowing,glide)
+    if (launch && glide && !motion.flowing && motion.velocity.lengthSq()<.81 && !controls.move.lengthSq())
+      motion.velocity.set(sin(controls.yaw),-cos(controls.yaw))
     const support=motion.grounded ? world.shore.underfoot : undefined
-    const travel=motion.advance(dt,local,world.shore,controls.move,launch,jump)
+    const travel=motion.advance(dt,local,world.shore,controls.move,launch,jump,controls.leaping)
     if (support && !motion.grounded) restOnIsland(support,this.planted,this.anchorage)
     feet.addVectors(world.origin,local)
     world.follow(feet)
@@ -364,12 +494,14 @@ export class Walk {
     const { pulse, pulseInfo }=this.field
     const skim=motion.sliding && motion.grounded
     const burst=jumped || landing>0
+    const liquid=world.shore.onBed || world.shore.underfoot?.kind==='pool'
     this.stepAge+=dt
     foot.impact=0
     if (burst) {
       this.stepAge=0
-      this.bedStep=jumped ? this.plantedOnBed : world.shore.onBed
-      const at=this.pulseAt.copy(jumped ? this.planted : feet)
+      this.bedStep=jumped ? !motion.secondJump && this.plantedOnBed : liquid
+      const at=this.pulseAt.copy(jumped && !motion.secondJump ? this.planted : feet)
+      if (motion.secondJump) this.sound.chime(3,.55,0)
       const power=jumped ? -1+.12*run : .25+.75*landing
       pulse.w=power
       pulseInfo.set(0,this.bedStep ? 1 : 0)
@@ -382,7 +514,7 @@ export class Walk {
       if (landing) world.resonance.strike(feet,power)
     } else if (skim || motion.step) {
       this.stepAge=0
-      this.bedStep=world.shore.onBed
+      this.bedStep=liquid
       // Follow the loaded half-cycle even when the toe lands first.
       const half=Math.floor(stride/Math.PI)
       const side=skim ? 0 : (half&1) ? -1 : 1
@@ -461,9 +593,9 @@ export class Walk {
       this.touch.copy(studio.tip)
     } else if (pressed) {
       pick.setFromCamera(controls.cursor,camera)
-      shore.cast(pick.ray.origin,pick.ray.direction,21,'brush')
+      shore.cast(pick.ray.origin,pick.ray.direction,21,'hand')
       pressed=!!shore.target
-      floor=shore.target?.kind==='bed'
+      floor=shore.target?.kind==='bed' || shore.target?.kind==='pool'
       this.touch.addVectors(shore.point,origin)
     }
     if (pressed) {
@@ -540,6 +672,7 @@ export class Walk {
     mix.canopy=max(1-smoothstep(hypot(p.x-heart[0],p.z-heart[2]),1.24,7.6),.88*woodlandWeight(this.journal.seed,p.x,p.z))
     mix.falls=1-smoothstep(short,.86,9.73)
     mix.pan=(dx*cos(controls.yaw)+dz*sin(controls.yaw))/max(1.,short)
+    if (this.rill.falls>mix.falls) { mix.falls=this.rill.falls; mix.pan=this.rill.pan }
     mix.opening=gate.z
     mix.stirring=this.touchWorld.w
     mix.habitat=this.world.habitat

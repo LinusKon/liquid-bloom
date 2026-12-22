@@ -3,10 +3,11 @@ import { Recordings } from './recordings'
 import type { Score } from './score'
 import { Nature } from './soundscape'
 
-export type Cue = 'pour' | 'pull' | 'melt' | 'release' | 'undo' | 'redo' | 'select' | 'bloom' | 'gate' | 'pearl' | 'button' | 'slide' | 'root' | 'pluck' | 'nectar' | 'sip' | 'pet'
+export type Cue = 'melt' | 'release' | 'undo' | 'redo' | 'select' | 'bloom' | 'gate' | 'pearl' | 'button' | 'slide' | 'root' | 'pluck' | 'nectar' | 'sip' | 'pet'
+const bellPartials=[1.25,1.5,2,2.25]
 const intervals = {
   step: .09, lift: .12, land: .12, skim: .21, stroke: .16, drop: .18,
-  pour: .17, pull: .15, melt: .24, release: .12, undo: .085, redo: .085, select: .063,
+  melt: .24, release: .12, undo: .085, redo: .085, select: .063,
   bloom: .38, gate: .65, pearl: .11, button: .046, slide: .24, pluck: .10, root: .16,
   nectar:.76, sip:.54, pet:.35,
 }
@@ -152,7 +153,9 @@ export class Foley {
 
   chime(degree: number, intensity: number, pan: number) {
     const t=this.ctx.currentTime
-    const f=this.score.pitch(t,degree+2)
+    // Four chord tones, then four higher partials of the upper voice for
+    // the far side of the Bell Choir. Every petal has a distinct pitch.
+    const f=degree<4 ? this.score.pitch(t,degree+2) : this.score.pitch(t,5)*bellPartials[degree-4]
     const weight=.082*intensity
     if (intensity>.54) this.takes.play('plip',.108*intensity,pan,1.18+.07*degree)
     this.ring(t,f*.965,f,.035,weight,1.91,pan,.016,this.petal)
@@ -225,9 +228,7 @@ export class Foley {
         break
       }
       case 'lift':
-      case 'pull':
-        if (kind === 'pull') this.takes.touch('shape', t, .26*w, p, 1.18 - .16*w)
-        this.takes.play(kind, (kind==='lift' ? .27 : .19)*w, p, 1.07-.13*w)
+        this.takes.play('lift', .27*w, p, 1.07-.13*w)
         this.brush(t, 273, 1600, .24 * w, .27, p, .031)
         this.ring(t + .019, f * .38, f, .143, .094 * w, .4, p, .047)
         this.ring(t + .155, f * .86, f * 2, .043, .042 * w, .23, p - .13)
@@ -251,16 +252,10 @@ export class Foley {
         this.brush(t + .091, 370, 162, .36 * w, .54, p + .22, .084)
         break
       case 'stroke':
-      case 'pour':
-        this.takes.play(kind, (kind==='pour' ? .29 : .145)*w, p, 1.06-.21*w)
+        this.takes.play('stroke', .145*w, p, 1.06-.21*w)
         this.brush(t, 420, 1200 + w * 580, .24 * w, .78, p, .057)
         this.ring(t + .012, 206, 84, .106, .077 * w, .38, p, .022)
         this.ring(t, f * .46, f * .5, .21, .091 * w, 1.11, p, .095)
-        if (kind === 'pour') {
-          this.takes.touch('shape', t, .16*w, p, .93)
-          this.ring(t + .084, f * 1.38, f, .084, .064 * w, .43, p + .11)
-          this.ring(t + .167, f * .68, f * 2, .066, .044 * w, .34, p - .17)
-        }
         break
       case 'melt':
         this.takes.touch('shape', t, .21*w, p, .79)

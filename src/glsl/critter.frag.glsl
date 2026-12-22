@@ -5,12 +5,18 @@ varying vec4 vWeight;
 varying vec3 vStep;
 void main() {
     vec2 q=(vUV*2.-1.)*vec2(.83,-.93)+vec2(0.,-.042);
-    float core=exp(-dot(q*q,vec2(6.1,4.7)));
+    float kind=floor(vWeight.w+.5);
+    vec2 spread=kind==8. ? vec2(7.,7.5) : kind==11. ? vec2(5.,3.4) :
+        kind==4. || kind==10. ? vec2(5.,4.5) : kind==2. || kind==9. ? vec2(9.,3.7) :
+        kind==1. || kind==5. ? vec2(9.4,4.6) : vec2(6.7,4.7);
+    float core=exp(-dot(q*q,spread));
     vec2 castOffset=q-vec2(.095,.138);
     float shade=1.-smoothstep(.04,.66,dot(castOffset,castOffset));
-    float fore=sign(q.y), side=sign(q.x), kind=floor(vWeight.w+.5);
-    float pair=kind==0. ? -fore : kind==6. ? fore : kind==4. ? side : fore*side;
-    vec2 pad=vec2(side*(kind==2. ? .334 : fore>0. ? .232 : .268),fore>0. ? .363 : -.305);
+    float fore=sign(q.y), side=sign(q.x);
+    float pair=kind==0. ? -fore : kind==6. ? fore : kind==4. || kind==8. ? side : fore*side;
+    vec2 pad=vec2(side*(fore>0. ? .232 : .268),fore>0. ? .363 : -.305);
+    if (kind==2.) pad=vec2(side*.37,fore>0. ? .348 : -.384);
+    if (kind==8.) pad=vec2(side*.179,.053);
     vec2 foot=q-pad-pair*(vStep.xy+vStep.z*vec2(pad.y,-pad.x));
     float support=(1.-vWeight.z)*(1.-smoothstep(.02,.82,pair*vWeight.y));
     float paws=exp(-dot(foot*foot,vec2(108.,86.)))*support;
@@ -18,7 +24,8 @@ void main() {
     gl_FragColor=vec4(.009,.003,.017,vWeight.x*fade*sat(.586*core+.314*shade+.41*paws));
 }
 #else
-varying vec4 vInk, vMark, vStain;
+varying vec4 vInk, vMark;
+flat varying vec2 vStain;
 varying vec3 vRest, vNormal, vComb;
 varying float vBlink, vWet;
 const vec3 ivory=vec3(1.053,.957,.876);
@@ -32,7 +39,8 @@ vec3 cornea(vec3 n,vec3 v,float aa,float kind) {
     q.y*=sqrt(max(0.,1.-q.x*q.x));
     q.x=(q.x+.078)*vInk.y;
     float r=length(q);
-    vec3 iris=kind==7. ? vec3(.296,.589,.251) : kind==1. ? vec3(.89,.418,.122) :
+    vec3 iris=kind==8. ? vec3(.114,.51,.743) : kind==10. ? vec3(.496,.203,.398) :
+        kind==7. ? vec3(.296,.589,.251) : kind==1. ? vec3(.89,.418,.122) :
         kind==2. ? vec3(.044,.315,.313) : kind==0. ? vec3(.297,.109,.158) : vec3(.418,.162,.064);
     vec3 reflected=reflect(-v,n);
     vec2 bulge=(mat3(viewMatrix)*n).xy;
@@ -115,7 +123,7 @@ vec3 markings(float kind,float part,vec3 p,vec2 grain,float px) {
             base=mix(base,ivory,max(apron,1.-smoothstep(.12,.21,y+edge)));
         }
     } else if (kind==2.) {
-        float shade=face ? y+.045+edge : y-.365-.58*z+edge;
+        float shade=face ? y+.045+edge : y-.169-.216*z+edge;
         if (foot) shade=y+.047;
         if (tail) shade=.19;
         vec3 pool=mix(vec3(.038,.424,.529),vec3(.227,.912,.872),sat(.59+.59*grain.x+.36*grain.y));
@@ -134,7 +142,8 @@ vec3 markings(float kind,float part,vec3 p,vec2 grain,float px) {
         } else {
             float saddle=length(vec2((z+.18)*.68,y-.89))+.21*x+edge;
             base=mix(base,vec3(.425,.119,.042),.59*(1.-smoothstep(.21,.49,saddle)));
-            base=mix(base,ivory,.8*(foot ? sock : max(apron,1.-smoothstep(.14,.246,y+edge))));
+            float cream=tail ? smoothstep(.792,.902,y+edge) : foot ? sock : max(apron,1.-smoothstep(.14,.246,y+edge));
+            base=mix(base,ivory,.8*cream);
         }
     } else if (kind==4.) {
         base=night*(1.21+.54*grain.x+.44*grain.y);
@@ -163,7 +172,7 @@ vec3 markings(float kind,float part,vec3 p,vec2 grain,float px) {
     } else if (kind==6.) {
         if (face || foot) base=foot ? mix(vec3(.168,.103,.077),ivory,smoothstep(.053,.077,y)) : ivory;
         else base=mix(vec3(.445,.262,.708),vec3(1.047,.874,1.18),sat(.44+.55*grain.x+.3*grain.y+.19*y));
-    } else {
+    } else if (kind==7.) {
         if (face) {
             float blaze=x-.028+edge-.35*abs(y-.045);
             float patchArea=smoothstep(-.019,.009,blaze)*smoothstep(-.112,-.021,y+edge)*smoothstep(.01,.121,z);
@@ -173,6 +182,56 @@ vec3 markings(float kind,float part,vec3 p,vec2 grain,float px) {
         } else if (tail) base=mix(ivory,copper,.46*(1.-smoothstep(.39,.581,y)));
         else if (foot) base=mix(ivory,copper,.81*smoothstep(.12,.172,y));
         else base=calico(p);
+    } else if (kind==8.) {
+        // Two pale cheeks dip into a heart underneath the blue-black cap.
+        base=mix(night,vec3(.036,.121,.264),sat(.44+.31*grain.x+.24*y));
+        if (face) {
+            float patchArea=length(vec2((x-.129)*1.16,y+.024))+.42*edge;
+            float mask=(1.-smoothstep(.191,.207,patchArea))*smoothstep(.014,.116,z);
+            float blush=length(vec2(x-.208,(y+.086)*1.54));
+            base=mix(base,mix(ivory,vec3(1.39,.248,.094),.86*(1.-smoothstep(.027,.073,blush))),mask);
+        } else if (foot) base=mix(vec3(1.39,.212,.036),vec3(.87,.077,.024),smoothstep(.028,.17,y));
+        else if (part==0.) {
+            float bibEdge=length(vec2(x,(y-.403)*.7))+.52*edge;
+            base=mix(base,ivory,(1.-smoothstep(.313,.357,bibEdge))*smoothstep(.097,.196,z));
+        }
+    } else if (kind==9.) {
+        base=mix(vec3(.124,.041,.041),vec3(.492,.188,.072),sat(.56+.34*grain.x+.29*y));
+        if (face) {
+            float pads=length(vec2(x-.087,(y+.084)*1.51))+.51*edge;
+            float pale=max(1.-smoothstep(.089,.135,pads),smoothstep(.066,.12,-y+edge));
+            base=mix(base,vec3(1.12,.829,.476),pale*smoothstep(-.067,.124,z));
+            float brow=length(vec2(x-.155,(y-.11)*1.76));
+            base=mix(base,ivory,.58*(1.-smoothstep(.021,.048,brow)));
+        } else if (tail) {
+            float line=-z+.034*grain.x+.054*sin(12.*p.x);
+            base=mix(base,vec3(.026,.617,.579),smoothstep(1.062,1.211,line));
+            base=mix(base,ivory,1.-smoothstep(.014,.041,abs(line-1.02)));
+        } else if (foot) base*=.41+.59*smoothstep(.041,.176,y);
+        else base=mix(base,vec3(1.131,.737,.386),smoothstep(.04,.16,bib)+.52*(1.-smoothstep(.082,.217,y))*(1.-apron));
+    } else if (kind==10.) {
+        base=mix(vec3(.026,.159,.117),vec3(.193,.462,.127),sat(.51+.27*grain.y+.41*grain.x));
+        if (face) {
+            float brow=y-.141+.52*x-.064*cos(23.*x)+edge;
+            base=mix(vec3(1.14,.724,.496),base,smoothstep(-.028,.009,brow)*.83);
+            float blush=length(vec2(x-.178,(y+.046)*1.67));
+            base=mix(base,vec3(1.23,.172,.192),.63*(1.-smoothstep(.021,.069,blush)));
+            base=mix(base,ivory,.84*muzzle);
+        } else if (foot) base=vec3(.617,.237,.128);
+        else base=mix(base,vec3(1.02,.638,.362),1.-smoothstep(.19,.33,y-.46*z+edge));
+    } else {
+        base=mix(vec3(.451,.143,.052),vec3(1.018,.546,.193),sat(.65+.37*grain.x-.16*y));
+        if (face) {
+            float bridge=length(vec2(x*.71,(y+.073)*1.12))+.38*edge;
+            float mask=(1.-smoothstep(.124,.159,bridge))*smoothstep(.17,.263,z);
+            base=mix(base,vec3(.268,.093,.055),mask);
+            base=mix(base,ivory,.58*smoothstep(.147,.219,-y+edge));
+        } else if (foot) base*=.37+.63*smoothstep(.048,.177,y+edge);
+        else {
+            vec2 map=vec2(z+.17*x,y-.77*x)*5.4+.14*grain;
+            float dapple=stipple(map,.214,px*5.4+.035)*smoothstep(.35,.579,y);
+            base=mix(base,vec3(1.27,.898,.48),max(dapple,.71*apron));
+        }
     }
     return base;
 }
@@ -220,13 +279,13 @@ void main() {
         vec3 light=vInk.y>.5 ? vec3(3.,1.72,.29) : mix(vec3(1.88,.031,.26),vec3(2.,.52,.75),sat(q.y+.34));
         if (vInk.z>.5) light=mix(vec3(.49,.018,.082),vec3(2.2,1.38,1.23),smoothstep(.12,.19,-shape));
         light+=1.84*exp(-sq(length(q-vec2(-.388,.47))*7.));
-        gl_FragColor=vec4(atmosphere(light,vPos,v),1.);
+        gl_FragColor=vec4(haze(light,vPos,v),1.);
         return;
     }
     if (part==3.) {
         vec3 color=detail==0. ? cornea(n,v,clamp(max(uvPx.x,uvPx.y),.012,.32),kind) :
             detail==1. ? vec3(.049,.021,.024) : vec3(.122,.052,.044)+.036*sat(n.y);
-        gl_FragColor=vec4(atmosphere(color,vPos,v),1.);
+        gl_FragColor=vec4(haze(color,vPos,v),1.);
         return;
     }
     vec2 map=vec2(p.x+.77*p.z,p.y-.29*p.z);
@@ -245,7 +304,8 @@ void main() {
     if (fleece) scale=vec2(1.3,1.9);
     if (part==0. && !fleece) {
         // Rest-space soft occlusion extends around the chin onto the bib.
-        float neckY=kind==2. ? .531 : kind==1. || kind==7. ? .721 : .649;
+        float neckY=kind==2. || kind==10. ? .253 : kind==4. || kind==7. ? .512 :
+            kind==9. ? .411 : kind==5. ? .839 : kind==3. || kind==8. ? .749 : .655;
         float chin=exp(-sq(p.x*3.09)-sq((p.y-neckY)*7.8))*smoothstep(.128,.394,p.z);
         float elbow=exp(-sq((abs(p.x)-.267)*10.)-sq((abs(p.z)-.317)*9.));
         float seat=exp(-sq((p.y-.455)*4.4))*smoothstep(.34,.604,-p.z);
@@ -265,8 +325,23 @@ void main() {
             kind==3. || kind==5. ? vec3(.129,.052,.047) : vec3(.033,.022,.034);
         color*=.81+.38*u;
         gloss=.43;
+        if (kind==8.) {
+            float stripe=u+.076*sin(a);
+            color=mix(vec3(.021,.346,.421),vec3(1.54,.72,.063),smoothstep(.32,.351,stripe));
+            color=mix(color,vec3(1.38,.107,.023),smoothstep(.52,.55,stripe));
+            color*=smoothstep(-.998,-.952,sin(a))*(detail>0. ? 1. : .76);
+            gloss=.62;
+        }
     } else if (part==6.) {
-        ao=(.41+.59*smoothstep(.0,.061,p.y))*(1.-.42*smoothstep(.077,.217,p.y));
+        ao=(.41+.59*smoothstep(.0,.061,p.y))*(1.-.32*smoothstep(.077,.217,p.y));
+        if (kind==0. && detail<0.) ao=mix(ao,1.,smoothstep(.15,.319,p.y));
+        if (kind==8.) gloss=.38;
+    } else if (part==11.) {
+        float tip=smoothstep(.45,.986,u);
+        color=mix(color,vec3(.042,.317,.411),tip*(.52+.091*detail));
+        color=mix(color,ivory,.76*smoothstep(.921,.966,u));
+        ao=.59+.41*smoothstep(.06,.47,u);
+        gloss=.19;
     } else if (part==2.) {
         float inside=smoothstep(.17,.69,sin(a))*smoothstep(.17,.36,u)*(1.-smoothstep(.75,.97,u));
         ao=.56+.44*smoothstep(.051,.386,u);
@@ -305,6 +380,10 @@ void main() {
                 lining=mix(ivory,vec3(.139,.046,.033),smoothstep(.35,.95,sin(a)));
             } else if (kind==7.) color=mix(copper,night,smoothstep(.22,.63,u));
             else if (kind==6.) color=vec3(.783,.561,.926);
+            else if (kind==9. || kind==11.) {
+                color*=.51;
+                lining=vec3(.718,.231,.132);
+            }
             color=mix(color,lining,inside);
             ao*=1.-.39*inside;
             float lane=cos(a)-.12*sin(4.1*u);
@@ -322,9 +401,27 @@ void main() {
             color=mix(vec3(.847,.249,.031),vec3(1.428,.846,.271),.5+.5*sin(6.*u+2.*a));
             color*=.89+.13*sin(151.*u)*(1.-smoothstep(.006,.023,uvPx.x));
             gloss=.96; emission=.21;
+        } else if (kind==8.) {
+            color=mix(night,vec3(.061,.347,.52),u);
+        } else if (kind==11.) {
+            if (detail==3.) {
+                color=mix(vec3(.947,.102,.009),vec3(1.54,.589,.021),sat(.11+.88*u+.33*grain.x));
+                gloss=.46;
+            } else {
+                color=mix(vec3(.038,.181,.041),vec3(.372,.779,.047),u);
+                gloss=.29;
+            }
         }
     }
-    if (pearl) {
+    if (kind==10. && part==0. && detail>=9.) {
+        float light=sat(.11+.76*u+.13*grain.x);
+        vec3 tip=detail==9. ? vec3(.12,.769,.424) : detail==10. ? vec3(.58,.864,.111) : vec3(.064,.623,.357);
+        color=mix(vec3(.018,.114,.091),tip,light);
+        color=mix(color,vec3(1.4,.79,.127),.89*smoothstep(.804,.968,u));
+        ao=.46+.54*light;
+        gloss=.37;
+        rib=.52*(1.-smoothstep(.043,.107+px*5.,abs(cos(a))));
+    } else if (pearl) {
         float edge=smoothstep(.732,.967,u-.071*cos(6.28*vUV.y));
         float phase=9.*nv+1.9*u+1.43*grain.y;
         vec3 lustre=.609+.391*cos(phase+vec3(0.,2.,4.));
@@ -383,8 +480,6 @@ void main() {
         float low=part==0. ? smoothstep(.08,.78,p.y) : 1.;
         ao=(.39+.61*smoothstep(.01,.55,u))*(.53+.47*low);
         color*=.91+.12*cos(3.*a+u*4.6)+.27*grain.y;
-    } else if (part==0. && detail==5.) {
-        color*=.82+.27*u+.081*cos(2.*a);
     }
     vec3 along=vComb-n*dot(n,vComb);
     along*=inversesqrt(.012+dot(along,along));
@@ -414,7 +509,7 @@ void main() {
     n+=.224*lay*across-.067*nap*along;
     n*=inversesqrt(max(1.e-8,dot(n,n)));
     float wet=0.;
-    if ((vWet>0. || vStain.a>0.) && (part==0. || part==6. || part==7.)) {
+    if ((vWet>0. || vStain.y>0.) && (part==0. || part==6. || part==7.)) {
         // Capillary rise is fixed to the coat, not the last world-space
         // puddle. Low tufts wick up further and retain ink at their tips.
         float height=part==6. ? .233 : kind==2. ? .277 : part==7. ? .18 : .193;
@@ -423,7 +518,7 @@ void main() {
         float soak=(1.-smoothstep(.028,height,wick))*(.76+.24*tip);
         if (part==0. && kind!=2.) soak*=.79;
         wet=vWet*soak;
-        color=mix(color,vStain.rgb,(.77+.17*tip)*vStain.a*soak);
+        if (soak*vStain.y>0.) color=mix(color,coatInk(int(vStain.x)),(.77+.17*tip)*vStain.y*soak);
         // Narrow crevices between wet locks lose sky fill. A thin reflected
         // ribbon disappears with the liquid, well before the stain lifts.
         ao*=1.-wet*(.28+.17*sat(-nap)+.12*(1.-tip));
@@ -470,6 +565,6 @@ void main() {
         diffuse+=vec3(.889,.967,1.071)*shine*windowGloss*ao;
     }
     diffuse+=color*(emission+.117*joy);
-    gl_FragColor=vec4(atmosphere(diffuse,vPos,v),alpha);
+    gl_FragColor=vec4(haze(diffuse,vPos,v),alpha);
 }
 #endif

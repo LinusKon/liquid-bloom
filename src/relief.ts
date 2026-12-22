@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three'
-import { coastEnd, PLOT_RADIUS, poolEdge, woodlandWeight, type Plot } from './habitat'
-import { CELL, hash, OPAL_GROTTO, PETAL_DRIFT } from './space'
+import { approach, PLOT_RADIUS, poolEdge, woodlandWeight, type Land, type Plot } from './habitat'
+import { CELL, cellOf, hash } from './space'
 
 const { floor, max, min, abs, sin, sqrt } = Math
 const ease = (x: number) => x*x*(3-2*x)
@@ -90,13 +90,41 @@ function highland(seed: number, x: number, z: number, cover: number) {
   return land>34 ? 34 + 4*(land-34)/(land-30) : max(0,land)
 }
 
-export function relief(seed: number, x: number, z: number, cover=woodlandWeight(seed,x,z)) {
-  const end=coastEnd(seed)
-  if (!end && seed!==PETAL_DRIFT && seed!==OPAL_GROTTO) return highland(seed,x,z,cover)
-  const edge=poolEdge(seed,x,z,end)
+export function relief(land: Land, x: number, z: number, cover=woodlandWeight(land.seed,x,z)) {
+  const {seed,end}=land
+  const edge=poolEdge(land,x,z)
   if (edge<=12) return 3
   const bank=highland(seed,x,z,cover)
-  const hill=edge>=34 ? bank : 3+(bank-3)*ramp((edge-12)/22)
+  let hill=edge>=34 ? bank : 3+(bank-3)*ramp((edge-12)/22)
+  // Each new lagoon opens into one long, winding saddle. Cross it and
+  // the tall flanks return. The fade ends *inside* the cached two-cell
+  // radius. Keep both the first gorge and the bed of the home cove.
+  if (edge<80 && hill>3) {
+    const free=ramp((max(abs(x),z,-126-z)-15)/9)
+    for (const p of land.area(cellOf(x),cellOf(z)).basins) {
+      if (!p.length) continue
+      const along=p.wide ? x-p.x : z-p.z, side=p.wide ? z-p.z : x-p.x
+      if (abs(along)>=p.length || abs(side)>35) continue
+      const path=abs(side-p.bend*sin(along*.081))
+      const cut=(1-ramp((path-5)/23))*(1-ramp((abs(along)-44)/(p.length-44)))
+      hill-=max(0,hill-3.72)*.94*cut*free
+    }
+  }
+  // The three short walks out of the cove share its level floor. The
+  // eastern aisle rises under the roots; on the other two, the near rim
+  // rolls gently into the lagoon. Preserve the high faces to either side.
+  if (land.openHome && z>-8 && z<53 && abs(x)<53) {
+    if (abs(x)>7 && z<18) {
+      const d=abs(x), east=x>0
+      const h=east ? 7.1*ramp((d-11)/24) : 3*ramp((d-11)/18)
+      const clear=(1-ramp((abs(z-approach(d))-3.2)/6.5))*ramp((d-7)/4)
+      hill+=(h-hill)*clear*(1-ramp((d-(east ? 32 : 41))/11))
+    }
+    if (z>9 && abs(x)<10) {
+      const clear=(1-ramp((abs(x)-2.7)/7))*ramp((z-9)/3)*(1-ramp((z-41)/11))
+      hill+=(3*ramp((z-12)/18)-hill)*clear
+    }
+  }
   // The passes cross high ridges. Roll a low winding saddle through them,
   // leaving their flanks tall and a continuous route for a first visit.
   if (!end || abs(x+2*CELL)>26 || z>2*CELL+23 || z<end*CELL-23) return hill
@@ -113,6 +141,13 @@ const side = divisions+1
 const pitch = divisions+3
 const heights = new Float32Array(pitch*pitch)
 const indices = new Uint16Array(divisions*divisions*6)
+const grid = new Float32Array(side*side*2)
+for (let j=0; j<side; j++) for (let i=0; i<side; i++) {
+  const v=2*(j*side+i)
+  grid[v]=(i-divisions/2)*step
+  grid[v+1]=(j-divisions/2)*step
+}
+const bedIndex=new BufferAttribute(indices,1), bedUV=new BufferAttribute(grid,2)
 let k = 0
 for (let z=0; z<divisions; z++) for (let x=0; x<divisions; x++) {
   const i = z*side+x
@@ -134,6 +169,23 @@ export function bedHeight(p: ArrayLike<number>, x: number, z: number) {
     : p[k+3+3*side]*(a+b-1)+p[k+3]*(1-b)+p[k+3*side]*(1-a)
 }
 
+// The same for one component of a sheared bed, in its untouched coordinates.
+export function bedValue(p: ArrayLike<number>, x: number, z: number, component: number) {
+  const u=max(0,min(divisions,(x+CELL/2)/step)), v=max(0,min(divisions,(z+CELL/2)/step))
+  const i=min(divisions-1,floor(u)), j=min(divisions-1,floor(v))
+  const a=u-i, b=v-j, k=3*(j*side+i)+component
+  return a+b<=1
+    ? p[k]*(1-a-b)+p[k+3]*a+p[k+3*side]*b
+    : p[k+3+3*side]*(a+b-1)+p[k+3]*(1-b)+p[k+3*side]*(1-a)
+}
+
+// Level water: the cove in every world, the round pools of the coast, the
+// drifting garden and the grotto. Loose paint that arrives here has come home.
+export function openWater(land: Land, x: number, z: number) {
+  if (x*x+z*z<=12.1*12.1) return 0
+  if (poolEdge(land,x,z)<=12.1) return 3
+}
+
 export const apron = PLOT_RADIUS+2.8
 export const shoulder = apron-PLOT_RADIUS-.3
 export const bedReach = apron+step // normals take one sample across the cell boundary
@@ -145,14 +197,14 @@ export function levelAt(plot: Plot, x: number, z: number) {
 
 // Move low roots with their bank without changing the branching decisions,
 // material IDs or face indices of the forest. The crown stays in the sky.
-export function seatRoots(g: BufferGeometry, seed: number, x: number, z: number, plots: readonly Plot[]) {
+export function seatRoots(g: BufferGeometry, land: Land, x: number, z: number, plots: readonly Plot[]) {
   const p=g.getAttribute('position')
   for (let i=0;i<p.count;i++) {
     const u=x+p.getX(i), v=z+p.getZ(i)
     for (const plot of plots) {
       const level=levelAt(plot,u,v)
       if (!level) continue
-      const y=p.getY(i), ground=relief(seed,u,v)
+      const y=p.getY(i), ground=relief(land,u,v)
       const above=y-ground
       if (above<5.5) p.setY(i,y+level*(plot.y-ground)*(1-ramp((above-1)/4.5)))
       break // aprons never overlap
@@ -185,12 +237,13 @@ export function soilCenters(g: BufferGeometry, x: number, z: number, plots: read
   centers.needsUpdate=true
 }
 
-export function bed(seed: number, ix: number, iz: number, plots: readonly Plot[]) {
+export function sampleBed(land: Land, ix: number, iz: number, plots: readonly Plot[]) {
+  const {seed}=land
   const x0 = ix*divisions - divisions/2, z0 = iz*divisions - divisions/2
   const woods = new Uint8Array(side*side*2)
   for (let j=0; j<pitch; j++) for (let i=0; i<pitch; i++) {
     const x=(x0+i-1)*step, z=(z0+j-1)*step, cover=woodlandWeight(seed,x,z)
-    let h=relief(seed,x,z,cover)
+    let h=relief(land,x,z,cover)
     if (plots.length) for (const plot of plots) {
       const level=levelAt(plot,x,z)
       if (!level) continue
@@ -201,23 +254,26 @@ export function bed(seed: number, ix: number, iz: number, plots: readonly Plot[]
     if (i>0 && i<=side && j>0 && j<=side) woods[2*((j-1)*side+i-1)]=Math.round(cover*255)
   }
   const pos = new Float32Array(side*side*3), normal = new Float32Array(pos.length)
-  const uv = new Float32Array(side*side*2)
   for (let j=0; j<side; j++) for (let i=0; i<side; i++) {
     const v = j*side+i, h = (j+1)*pitch+i+1
-    pos[3*v] = uv[2*v] = (i-divisions/2)*step
+    pos[3*v] = grid[2*v]
     pos[3*v+1] = heights[h]
-    pos[3*v+2] = uv[2*v+1] = (j-divisions/2)*step
+    pos[3*v+2] = grid[2*v+1]
     const dx = heights[h-1]-heights[h+1], dz = heights[h-pitch]-heights[h+pitch]
     const inv = 1/Math.sqrt(dx*dx+dz*dz+4*step*step)
     normal[3*v] = dx*inv
     normal[3*v+1] = 2*step*inv
     normal[3*v+2] = dz*inv
   }
+  return {pos,normal,woods}
+}
+
+export function bed({pos,normal,woods}: ReturnType<typeof sampleBed>) {
   const geometry = new BufferGeometry()
-  geometry.setIndex(new BufferAttribute(indices,1))
+  geometry.setIndex(bedIndex)
   geometry.setAttribute('position',new BufferAttribute(pos,3))
   geometry.setAttribute('normal',new BufferAttribute(normal,3))
-  geometry.setAttribute('uv',new BufferAttribute(uv,2))
+  geometry.setAttribute('uv',bedUV)
   geometry.setAttribute('canopy',new BufferAttribute(woods,2,true))
   return geometry
 }

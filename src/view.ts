@@ -1,6 +1,6 @@
 import {
-  BackSide, BoxGeometry, DepthTexture, DoubleSide, FramebufferTexture, HalfFloatType, LinearFilter,
-  LinearMipmapLinearFilter, Matrix4, Mesh, PerspectiveCamera, Scene, ShaderMaterial,
+  BackSide, BoxGeometry, DataArrayTexture, DataTexture, DepthTexture, DoubleSide, FramebufferTexture, HalfFloatType, Line, LinearFilter,
+  LinearMipmapLinearFilter, Matrix4, Mesh, PerspectiveCamera, Points, Scene, ShaderMaterial,
   UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget, WebGLRenderer, type Texture,
 } from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
@@ -16,11 +16,13 @@ import { Journal } from './journal'
 import { Lenses } from './lenses'
 import type { Settings } from './menu'
 import { Marbler } from './marbler'
+import { Parch } from './parch'
 import { pigmentMaps } from './pigments'
 import { sanctuaryMaterial } from './sanctuary'
-import { coastEnd } from './habitat'
+import { type Biome, influence } from './habitat'
 import { CELL } from './space'
 import { World } from './world'
+import { Springs } from './springs'
 import { sculptVertex, Sunlight } from './sunlight'
 import { Walk } from './walk'
 import ink from './glsl/ink.glsl?raw'
@@ -40,15 +42,32 @@ void main() { vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`
 
 export class Cove {
   readonly walk: Walk
+  readonly springs: Springs
   readonly garden: Garden
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
-  private readonly coasts: Mesh
+  private readonly parch: Parch
+  private readonly latent: Mesh
+  private readonly maps: (DataTexture | DataArrayTexture)[]=[]
   private readonly mirrored = new PerspectiveCamera()
   private readonly marbler: Marbler
   private readonly phase = new Vector4()
   private readonly weather = new Vector3()
   private readonly dusk = new Vector3()
+  // Cloud, skylight, reflection and ground fog share the same weather.
+  private addSky(kind: Biome | undefined, amount: number) {
+    const d=this.dusk
+    switch (kind) {
+      case 'bells': case 'crystal': d.x+=amount; break
+      case 'drift': d.x+=.57*amount; d.y+=.18*amount; break
+      case 'pearl': d.y+=amount; break
+      case 'citrine': d.y+=.66*amount; break
+      case 'lantern': d.z+=.82*amount; break
+      case 'nocturne': d.z+=amount; break
+      case 'grotto': d.x+=.34*amount; d.z+=.64*amount; break
+    }
+  }
+  private readonly lamps = new Vector2()
   private readonly region = new Vector2()
   private readonly level = {value:0}
   private readonly cut = {value:0}
@@ -64,6 +83,8 @@ export class Cove {
   private readonly reflection: WebGLRenderTarget
   private readonly surroundings: {value:Texture | null} = {value:null}
   private readonly through = new FramebufferTexture(1,1)
+  private readonly glass: {value:Texture | null} = {value:null}
+  private lastGlass=0
   private glassReady = false
   private reflectionAge = 0
   private readonly light = {value:false}
@@ -120,17 +141,17 @@ export class Cove {
     const sheet = new ShaderMaterial({
       side:DoubleSide,vertexShader:ink+bankVertex(groundVertex),fragmentShader:lighting+soilDye+bankFragment(groundFragment),
     })
-    const resolve: Mesh['onBeforeRender'] = (r,_,camera)=>{
-      if (camera===this.walk.camera) r.copyFramebufferToTexture(this.through)
+    const resolve: Mesh['onBeforeRender'] = (_r,_,camera)=>{
+      if (camera===this.walk.camera) this.captureGlass()
     }
     const opal=opalMaterial(lacquer), mineral=sanctuaryMaterial(lacquer), evening=havenMaterial(lacquer)
     const center=new Vector3(), cove=this
-    const prism: Mesh['onBeforeRender'] = function(this: Mesh,r,_,camera,geometry,material) {
+    const prism: Mesh['onBeforeRender'] = function(this: Mesh,_r,_,camera,geometry,material) {
       if (cove.glassReady || camera!==cove.walk.camera || material!==mineral) return
       const sphere=geometry.boundingSphere!
       center.copy(sphere.center).applyMatrix4(this.matrixWorld)
       if (center.distanceToSquared(camera.position)>(sphere.radius+40)**2) return
-      r.copyFramebufferToTexture(cove.through)
+      cove.captureGlass()
       cove.glassReady=true
     }
     const world = new World(this.scene,journal,lacquer,sheet,resolve,opal,mineral,evening,prism)
@@ -145,13 +166,16 @@ export class Cove {
       uDrive:{value:walk.drive}, uSkimPath:field.uniforms.uSkimPath,
       uFlight:{value:walk.flight}, uPulse:{value:field.pulse}, uPulseInfo:{value:field.pulseInfo},
       uFollower:field.uniforms.uFollower, uSeed:{value:new Vector2(journal.seed & 65535,journal.seed >>> 16)},
-      uCoast:{value:-CELL*coastEnd(journal.seed)}, uDusk:{value:this.dusk},
+      uCoast:{value:-CELL*journal.land.end}, uDusk:{value:this.dusk}, uLamps:{value:this.lamps},
     }
     this.sunlight = new Sunlight(this.software ? 512 : this.mobile ? 1024 : 2048,animation)
+    const pigments=pigmentMaps(), parch=this.parch=new Parch({...animation,...pigments})
     const uniforms = {
-      ...animation, ...pigmentMaps(), ...field.uniforms, ...this.sunlight.uniforms, ...growingSeason(),
+      ...animation, ...pigments, ...field.uniforms, ...this.sunlight.uniforms, ...growingSeason(), ...parch.uniforms,
+      ...walk.motion.gifts.uniforms,
+      uBanks:{value:world.currents.banks},
       uHeight:this.height, uMirror:this.mirror, uReflection:this.surroundings, uReflectedView:{value:this.reflectedView},
-      uThrough:{value:this.through}, uPixel:{value:this.pixel},
+      uThrough:this.glass, uPixel:{value:this.pixel},
     }
     const sky = new Mesh(new BoxGeometry(2,2,2),new ShaderMaterial({
       uniforms, side:BackSide, depthWrite:false,
@@ -164,22 +188,30 @@ export class Cove {
     }))
     sky.frustumCulled = false
     sky.renderOrder = 3
-    this.distance = new Distance(journal.seed,uniforms,lighting)
-    // A seed need not have every coast in its initial window. One material
-    // group lets Three prepare all three with no extra scene draw or buffers.
-    this.coasts=new Mesh(sky.geometry,[opal,mineral,evening])
+    this.distance = new Distance(journal.land,uniforms,lighting)
     lacquer.uniforms = sheet.uniforms = opal.uniforms = mineral.uniforms = evening.uniforms = uniforms
     this.immersion=new Immersion(this.scene,uniforms,lighting,resolve)
     walk.paint.bind(uniforms,lighting+soilDye+groundFragment)
+    this.springs = new Springs(this.scene,uniforms,lighting,walk,lacquer,parch)
+    // Compile the *same* position/normal variants used by late coasts and
+    // pools, and the raw dye program. No extra draw or early dye allocation.
+    this.latent=new Mesh(sky.geometry,[opal,mineral,evening,...this.springs.latentMaterials,field.dyeMaterial])
     this.marbler = new Marbler(uniforms,lighting)
     this.drops = new Drops(uniforms,lighting,world.origin)
     this.lenses = new Lenses(this.through,this.pixel,journal.seed)
-    this.lenses.mesh.onBeforeRender = r=>r.copyFramebufferToTexture(this.through)
+    this.lenses.mesh.onBeforeRender = resolve
     this.scene.add(this.lenses.mesh)
     const motes = pollen(uniforms)
     motes.frustumCulled = false
     this.scene.add(sky,this.distance.mesh,this.marbler.root,this.drops.mesh,motes,walk.studio.edge)
-    this.garden=new Garden(this.scene,uniforms,lighting,walk,visit=>this.travel(visit))
+    this.garden=new Garden(this.scene,uniforms,lighting,walk,this.springs,visit=>this.travel(visit))
+    this.scene.onBeforeRender=(_,scene,camera)=>{
+      this.detail.crop(world,walk.local,camera,scene.overrideMaterial!==null,camera===this.mirrored ? this.level.value : -Infinity)
+    }
+    this.scene.onAfterRender=()=>this.detail.uncrop()
+    for (const {value} of Object.values(uniforms)) {
+      if (value instanceof DataTexture || value instanceof DataArrayTexture) this.maps.push(value)
+    }
 
     const blur = (source: WebGLRenderTarget, stride: Vector2, extract: boolean) => new FullScreenQuad(new ShaderMaterial({
       uniforms:{
@@ -207,10 +239,36 @@ export class Cove {
 
   travel(visit?: Visit) {
     this.walk.relocate(visit)
+    this.springs.reset()
     this.garden.reset(visit !== undefined)
     this.drops.reset()
     this.lenses.reset()
     this.hasView=false
+  }
+
+  // Only visible pearls, threads, prisms and the bath read this copy.
+  // Binding it to ordinary lacquer would allocate it even in a dry grove.
+  private captureGlass() {
+    this.renderer.copyFramebufferToTexture(this.through)
+    this.glass.value=this.through
+    this.lastGlass=this.clock.value
+  }
+
+  private releaseGlass() {
+    this.glass.value=null
+    this.through.dispose()
+  }
+
+  // None of these targets carries simulation state. Rebuild both secondary
+  // views when the tab returns, without erasing dye, waves or the terrain.
+  releaseViews() {
+    this.hasView=false
+    this.sunlight.release()
+    this.sceneMap.dispose()
+    this.reflection.dispose()
+    this.bright.dispose()
+    this.glow.dispose()
+    this.releaseGlass()
   }
 
   // Detach Three's disposal callbacks while they still refer to the lost
@@ -218,13 +276,15 @@ export class Cove {
   // restoration must not delete an old handle through the new context.
   contextLost() {
     this.primed=false
-    this.sceneMap.dispose()
-    this.reflection.dispose()
-    this.bright.dispose()
-    this.glow.dispose()
-    this.through.dispose()
+    this.releaseViews()
+    this.walk.paint.contextLost()
+    this.garden.wildlife.clearCoats()
+    this.walk.field.contextLost()
+    for (const texture of this.maps) texture.dispose()
+    this.output.dispose() // The fullscreen quads share one triangle.
+    this.parch.contextLost()
     this.scene.traverse(object=>{
-      if (object instanceof Mesh) object.geometry.dispose()
+      if (object instanceof Mesh || object instanceof Points || object instanceof Line) object.geometry.dispose()
     })
   }
 
@@ -242,26 +302,32 @@ export class Cove {
     const dpi = Math.min(Math.max(devicePixelRatio,1.25),1.9,Math.sqrt(limit/(w*h))) * this.scale
     const width = Math.max(2,Math.round(w*dpi)), height = Math.max(2,Math.round(h*dpi))
     const factor = this.mode==='light' || this.software ? .33 : this.mode==='fine' ? .72 : this.mobile ? .4 : .55
-    this.renderer.setSize(width,height,false)
+    const mirrorWidth=Math.ceil(width*factor), mirrorHeight=Math.ceil(height*factor)
+    const resize=width!==this.sceneMap.width || height!==this.sceneMap.height
+    const light=this.software || this.mode==='light' || this.scale<.86
+    if (!resize && this.primed && mirrorWidth===this.reflection.width && mirrorHeight===this.reflection.height &&
+        this.walk.camera.aspect===w/h && this.light.value===light) return false
+    if (resize) this.renderer.setSize(width,height,false)
     this.walk.resize(w,h)
     this.hasView = false
     this.sceneMap.setSize(width,height)
     if (width!==this.through.image.width || height!==this.through.image.height) {
-      this.through.dispose()
+      this.releaseGlass()
       this.through.image.width = width
       this.through.image.height = height
       this.through.needsUpdate = true
     }
-    this.reflection.setSize(Math.ceil(width*factor),Math.ceil(height*factor))
+    this.reflection.setSize(mirrorWidth,mirrorHeight)
     this.bright.setSize(Math.ceil(width/4),Math.ceil(height/4))
     this.glow.setSize(Math.ceil(width/4),Math.ceil(height/4))
     this.pixel.set(1/width,1/height)
     this.height.value = height
     this.horizontalStride.set(5.8/width,0)
     this.verticalStride.set(0,5.8/height)
-    this.light.value=this.software || this.mode==='light' || this.scale<.86
+    this.light.value=light
     this.cooldown = 18
     this.missed = this.samples = 0
+    return true
   }
 
   private budget(dt: number) {
@@ -298,11 +364,21 @@ export class Cove {
     const sun = Math.sin(feet.x*.037+feet.z*.062+(seed%641))
     const mint = Math.cos(feet.z*.04-feet.x*.053+(seed%811))
     this.weather.set(far*(.5+.5*sun),far*(.5+.5*mint),far)
-    const site=world.habitat
+    const i=x/CELL, j=z/CELL, site=journal.land.landing(i,j)
     const extent=Math.max(Math.abs(feet.x-x),Math.abs(feet.z-z))
     const lobe=Math.min(1,Math.max(0,(16-extent)*.20))
     const air=lobe*lobe*(3-2*lobe)
-    this.dusk.set(site==='bells' ? air : 0,site==='pearl' ? air : 0,site==='lantern' ? air : 0)
+    const dusk=this.dusk
+    dusk.setScalar(0)
+    this.addSky(site,air)
+    this.lamps.setScalar(site==='lantern' ? 0 : 500)
+    for (const p of journal.land.area(i,j).basins) {
+      const w=influence(p,feet.x,feet.z)
+      if (!w) continue
+      this.addSky(p.kind,w)
+      if (p.kind==='lantern') this.lamps.set(p.x-x,p.z-z)
+    }
+    dusk.divideScalar(Math.max(1,dusk.x+dusk.y+dusk.z))
     // Follow the actual bed under an arc or a trellis. Neither the soles nor
     // the top deck should lift all the reflections out of the valley.
     this.level.value = Math.max(0,world.shore.bedHeight*far)
@@ -326,11 +402,25 @@ export class Cove {
 
   frame(dt: number, shot?: (walk: Walk)=>void) {
     const { renderer, walk, mirrored, scene } = this
+    if (!this.primed) {
+      // Start linking before surveying the first spring. Use the same output
+      // colour space as the game, including when a context just reconnected.
+      renderer.setRenderTarget(this.sceneMap)
+      renderer.compile(this.latent,walk.camera,scene)
+      walk.paint.prime(renderer,walk.camera)
+      renderer.compile(scene,walk.camera)
+      // compile() links but defers log, attribute and uniform queries. Do
+      // these blocking driver calls before the first frame, not mid-slide.
+      for (const program of renderer.info.programs!) program.getUniforms()
+      renderer.setRenderTarget(null)
+      this.primed=true
+    }
     if (dt>0) {
       if (this.mode==='auto') this.budget(dt)
       const step=Math.min(.065,dt)
       this.garden.advance(step)
       walk.update(step,this.drops,this.lenses)
+      this.springs.update(step,this.drops)
     }
     this.clock.value = walk.time
     this.climate()
@@ -359,6 +449,7 @@ export class Cove {
     this.marbler.sole(-1,this.leftFoot)
     this.marbler.sole(1,this.rightFoot)
     this.garden.update(Math.min(dt,.065))
+    this.parch.draw(renderer)
     if (dt>0) {
       walk.paint.capture(renderer,camera,walk.time)
       walk.flow(Math.min(dt,.065))
@@ -402,13 +493,6 @@ export class Cove {
         this.distance.foreground(world)
         this.glassReady=false
         renderer.setRenderTarget(this.sceneMap)
-        if (!this.primed) {
-          // Compile the currently hidden spray sheets and off-camera banks
-          // with the same output colour space as the actual first step.
-          renderer.compile(this.coasts,camera,scene)
-          renderer.compile(scene,camera)
-          this.primed=true
-        }
         renderer.render(scene,camera)
       } finally {
         this.mirror.value = 0
@@ -422,5 +506,8 @@ export class Cove {
     this.vertical.render(renderer)
     renderer.setRenderTarget(null)
     this.output.render(renderer)
+    if (dt>0) walk.paint.finish(renderer)
+    // Keep the allocation through short camera turns and repeated touches.
+    if (this.glass.value && this.clock.value-this.lastGlass>6) this.releaseGlass()
   }
 }

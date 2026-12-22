@@ -8,8 +8,8 @@ const { sin, cos, max, min, exp, floor } = Math
 const { smoothstep } = MathUtils
 const down = new Vector3(0,-1,0)
 
-// Horizontal sections from sole to crown. Offsetting the centres lets a single
-// unbroken cheek narrow, twist back on itself and lift into a painter's flick.
+// Horizontal sections from sole to crown. The cheek rounds over into a
+// little off-centre drop, curling back towards the middle at the very top.
 type Ring = [y:number, width:number, depth:number, z:number, x:number]
 
 function figure() {
@@ -29,29 +29,27 @@ function figure() {
       const [y,w,r,z,x] = sections[Math.round(u*count)]
       const angle = TAU*v, back = sin(angle)
       if (kind === 0) {
-        // A high front hem for the stride, three trailing scallops behind.
+        // A high front hem for the stride and soft scallops around the hips.
         const hem = min(1,u*9)*(1-u)**2, fold = cos(5*angle+.6+u*5)+.5*sin(8*angle-u*3)
-        const flare = 1+.094*fold*hem
-        return [x+w*cos(angle)*flare,y-hem*(.065*back+.042*fold),z+r*back*flare]
+        const flare = 1+.064*fold*hem
+        return [x+w*cos(angle)*flare,y-hem*(.031*back+.026*fold),z+r*back*flare]
       }
       return [x+w*cos(angle),y,z+r*back]
     },true)
   }
 
   loft(0,0,48,[
-    [.35,0,0,.029,0], [.335,.17,.17,.048,0], [.344,.271,.251,.064,0],
-    [.392,.302,.255,.069,0], [.535,.244,.197,.041,0], [.65,.213,.169,.013,0],
+    [.35,0,0,.014,0], [.335,.17,.148,.019,0], [.348,.261,.212,.027,0],
+    [.416,.299,.239,.033,0], [.535,.244,.197,.025,0], [.65,.213,.169,.013,0],
     [.737,.242,.18,0,0], [.803,.234,.175,-.011,0], [.884,.15,.126,-.016,0], [.91,0,0,0,0],
   ])
   loft(1,0,48,[
     [.818,0,0,-.049,0], [.834,.164,.153,-.045,0], [.894,.277,.248,-.038,0],
     [.997,.344,.308,-.027,0], [1.105,.346,.318,-.012,.006], [1.211,.3,.285,.014,.007],
-    [1.291,.219,.214,.042,-.008], [1.354,.146,.151,.087,-.057],
-    [1.402,.096,.102,.135,-.134], [1.441,.056,.059,.17,-.211],
-    [1.489,.022,.026,.18,-.249], [1.524,0,0,.168,-.242],
+    [1.302,.235,.218,.026,-.009], [1.365,.162,.158,.044,-.037],
+    [1.411,.112,.111,.061,-.082], [1.457,.083,.084,.074,-.125],
+    [1.498,.065,.066,.071,-.137], [1.531,.042,.043,.062,-.124], [1.545,0,0,.057,-.107],
   ])
-  batch.bead([-.145,1.513,.156],.034,.044,[1,0,0,0],-.25)
-  batch.bead([-.063,1.451,.131],.016,.02,[1,0,0,0])
   for (const side of [-1,1]) {
     const x = side*.15
     loft(2,side,24,[
@@ -137,7 +135,7 @@ export class Marbler {
     body.onBeforeRender = () => {
       surroundings.value = uniforms.uMirror.value ? null : uniforms.uReflection.value
     }
-    // The streamed crest and sleeves can reach well beyond the rest mesh.
+    // The swinging sleeves and shoes can reach beyond the rest mesh.
     body.frustumCulled = false
     this.root.add(body)
   }

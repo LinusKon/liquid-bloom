@@ -6,16 +6,20 @@
 
 I kept getting distracted by the paint under the wheels in [Pip & Pigment](https://linuskon.github.io/pip-and-pigment/). I wanted to get off the track and see what would happen if the whole world were made of it.
 
-In Liquid Bloom you can pull the ground up to reach a flower, pour a bridge across a valley, or sit still and listen to the rain. There's no timer and no finish line.
+Guide a stream of paint to a sleeping flower. Jump by a Gravity Flower to float above the valley. Take a cutting back to your garden, share its nectar with an animal and see where the two of you end up. There's no finish line.
 
-## Pick a place to start
+## Explore on foot
+
+Every world has all 13 biomes. From Blossom Cove, try the woods to the east, the falls to the west or the floating petals to the south. Open **Explore** and choose a direction. The needle points to the nearest place of that kind; it doesn't move you. **Your places** points back to your gardens and the things you've built.
+
+These links start walks with different world codes:
 
 - [Rainbell Wood](https://linuskon.github.io/liquid-bloom/?seed=76319) — Stand under the giant flowers with the pink hares. Try the leaf button.
 - [Crystal Cove](https://linuskon.github.io/liquid-bloom/?seed=94133) — Climb the glass spires and look down through the blue.
 - [Honeywood](https://linuskon.github.io/liquid-bloom/?seed=48216) — Start a garden in the clearing. Look up for the star orchid.
 - [Tidal Harps](https://linuskon.github.io/liquid-bloom/?seed=73091) — Walk across the strings of the bridge to play it.
 
-Open **Worlds** to visit another place or enter a number. The landscape keeps growing as you walk. Share the URL to start someone in the same world. Your gardens, companions and changes to the terrain stay in this browser, separately for each world. Clearing site data removes them. No account required.
+The landscape keeps growing as you walk. **Explore → World code** lets you change the layout or resume an earlier walk. Share the URL for the same landscape; your gardens, companions and channels stay in this browser under that code. Earlier saves keep the ground around your landmarks, so the nearest biome may be further away. Clearing site data removes your saves. No account required.
 
 For smooth play, turn on graphics acceleration in your browser. If WebGL runs on the CPU, the game uses smaller textures and renders at a lower resolution. It can still be slow.
 
@@ -23,25 +27,42 @@ For smooth play, turn on graphics acceleration in your browser. If WebGL runs on
 
 | | Keyboard and mouse | Touch |
 | --- | --- | --- |
-| Walk and look | WASD, drag to look, scroll to zoom | Drag left to walk, right to look, pinch to zoom |
+| Walk and look | WASD, move the mouse to look, Tab for the cursor, scroll to zoom | Drag left to walk, right to look, pinch to zoom |
 | Sprint, slide, jump | Hold Shift, press Z while running, Space to jump | Push further, then tap Slide or Jump |
+| Ride a stream | Stand in the current and press Z. Steer, brake or jump out | Stand in the current and tap Ride |
 | Stir the paint | Hold E or hold the pointer still | Hold a finger still |
-| Shape the world | B, then 1 to pour, 2 to pull or 3 to melt. Drag to sculpt | Tap Shape, choose a tool, drag with one finger |
-| Undo or redo a stroke | Z or Shift + Z while shaping | Curved arrows in Shape |
-| Choose a garden site | G, walk to position it, G to confirm | Start a garden, then Grow here |
+| Wake a sleeping bloom | F to find one. Walk over, press F again and drag from the drop to the flower | Find a bloom, then Wake bloom. Drag between the two marks |
+| Dig a channel or pond | B to dig. Drag on the ground or click in a stream. Right-drag to look | Tap Dig, drag with one finger. Two fingers to look |
+| Undo or redo a channel | Z or Shift + Z while digging | Curved arrows in Dig |
+| Step free of an obstacle | U when offered, or Esc → Controls → Stuck? | Tap Step free or open Controls |
+| Choose a garden site | G, walk to position it, G to confirm | Garden, then Grow here |
 | Pick, switch, plant | F, Q, R | Pick, bouquet, Plant |
-| Pet an animal or share nectar | T or Y | Pet or Give nectar |
+| Pet, offer nectar, visit a friend | T, Y, C | Pet, Give nectar, Friends |
 | Return to a garden | G | Garden |
 | Listen, mute, pause | L, M, Esc | Leaf, speaker, pause |
 
-Bring eight flowers home to earn a drop of nectar. Give it to a wild animal and it will follow you. Petting is always free. You can now start another garden with **N** or **New garden**. To change a flower's colour, stir until a pearl rises, carry it over the roots and let go.
+A pearl of paint opens a grey bud only briefly. Dig a channel to its roots and you can walk right up the leaves. What the flower can't hold spills on towards the next bud. Undo a channel and the hollow may go grey again. A single scoop in a stream can make a pond. Wait by the water for a tide newt.
 
-**Settings** has a quieter camera, a lighter graphics mode, separate sound levels and a switch for the little conversations.
+- **Dew Tulip:** Climb the staircase of leaves.
+- **Prism Bloom:** Follow the three streams. White paint splits into three colours.
+- **Gravity Flower:** Jump in the glow for a long, floating leap.
+- **Echo Orchid:** Jump in the glow. Press jump again in mid-air.
+- **Glider Lily:** Step into the glow. Press Z or Glide to slide from a standstill.
+- **Bell Choir:** Walk around the lights or touch them to play eight notes.
+
+Float, double jump and glide last two minutes of play. You can renew them at the flowers or combine them. **Explore** gives directions to nearby flowers, including ones you've already woken.
+
+Your first stream-fed bloom unlocks picking. Wildflowers in a grey patch still need their own stream. Each giant bloom grows one little flower in the colour of the paint you sent it. Take it with **F**, start a garden with **G** and plant it there with **R** for a drop of nectar. Give it to a wild animal and it will follow you. Petting is always free.
+
+Fill eight spots for another drop and the option to start a new garden with **N**. Move flowers as often as you like; each find earns points only once. To change a flower's colour, stir until a pearl rises, carry it over the roots and let go.
+
+Under **Settings**, turn off **Guidance from Bud & Willow** to explore on your own. Set **Voices** to zero to keep just the subtitles. Press K to skip a line. Turn off **Mouse look** if you prefer to drag. You can play the introduction again, reduce camera movement and adjust graphics and sound.
 
 ## Inside the paint
 
 - [The fluid field](src/field.ts) moves with the player. [The ground shader](src/glsl/ground.frag.glsl) turns the trails and ripples into moving highlights.
 - [The brush](src/studio.ts) records each gesture. [The journal](src/journal.ts) saves the edits rather than a copy of the landscape.
+- [The streams](src/rill.ts) follow each channel and seek a way out of pools. Older sculptures, including their drips, remain in saved landscapes.
 - [The world](src/world.ts) streams patches of terrain around the player. [The inhabitants](src/wildlife.ts) leave their own marks in the paint.
 - [The score](src/score.ts) plays in Web Audio. [The soundscape](src/soundscape.ts) listens for where you are and whether you've stopped to rest.
 
@@ -60,7 +81,7 @@ npm run dev
 
 Open the URL printed by Vite. `npm run build` type-checks the game and creates `dist/`. Use `npm run preview` to serve it.
 
-`npm test` builds the site and plays it in an installed Google Chrome under the same subpath as GitHub Pages. For Microsoft Edge use `npm test -- --browser=msedge`. Add `--software` after `--` for either browser on a machine without a GPU. This checks compatibility, not frame rate.
+`npm test` builds the site, checks the biomes, streams and starting places without a browser, and plays the build in an installed Google Chrome under the same subpath as GitHub Pages. For Microsoft Edge use `npm test -- --browser=msedge`. Add `--software` after `--` for either browser on a machine without a GPU. This checks compatibility, not frame rate.
 
 On Windows runners without an audio device, `--silentOutput` routes Chromium’s output away from the OS. The check still requires the game’s live Web Audio clock to advance and fails on browser errors. Check audible playback separately on a Windows PC with speakers or headphones.
 

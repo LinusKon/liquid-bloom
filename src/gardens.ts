@@ -1,17 +1,15 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import { Sculpture, TAU, type Point } from './sculpt'
-import { CELL, hash, TIDAL_HARPS } from './space'
+import { CELL, hash } from './space'
+import type { Land } from './habitat'
 import { harp } from './harp'
 import { HighGarden } from './provinces'
 
 const { sin, cos, PI, pow, max, min, abs, hypot } = Math
 
-export function garden(seed: number, ix: number, iz: number, floor: (x: number, z: number) => number) {
-  const key = hash(seed, ix, iz)
-  // Keep the familiar central passage. In the wilds, reserve a whole cell so
-  // neither approach to the playable arch is blocked by another formation.
-  if ((seed===TIDAL_HARPS && ix===0 && iz===-2) || (max(abs(ix),abs(iz))>=4 && key%11===0))
-    return harp(seed,ix,iz,floor)
+export function garden(land: Land, ix: number, iz: number, floor: (x: number, z: number) => number) {
+  const {seed}=land, key=hash(seed,ix,iz)
+  if (land.kind(ix,iz)==='harps') return harp(seed,ix,iz,floor)
   // Leave the approach to the watershed and the existing summit flowers
   // alone: the latter root on the highest vertex of the original garden.
   const outer = max(abs(ix),abs(iz))>=3 && !(iz===-3 && abs(ix)<=1) && !(iz===-4 && ix===0)
@@ -79,10 +77,10 @@ export function garden(seed: number, ix: number, iz: number, floor: (x: number, 
 
   // An unfurling leaf at the foot of a stalk, or a much larger detached
   // stroke of paint. The far edge rolls back over the middle of the blade.
-  function blade([x,y,z]: Point, yaw: number, span: number, lift: number, width: number, leaf: boolean) {
+  function blade([x,y,z]: Point, yaw: number, span: number, lift: number, width: number, leaf: boolean, gilt=false) {
     const id = pick(0,TAU), curl = pick(.21,.64), skew = pick(-.42,.42)
     const c = cos(yaw), s = sin(yaw)
-    b.patch(leaf ? 12 : 23, leaf ? 7 : 14, [leaf ? 1 : 0,id,.52,0], (u,v) => {
+    b.patch(leaf ? 12 : 23, leaf ? 7 : 14, [leaf ? 1 : 0,id,.52,gilt ? -1 : 0], (u,v) => {
       const spread = pow(sin(PI*u) + (leaf ? .04 : 0),.67)
       const f = leaf ? v*2-1 : sin(TAU*v)
       const roll = sin(7*f+u*6+id) + .48*cos(13*f-u*4)
@@ -624,6 +622,43 @@ export function garden(seed: number, ix: number, iz: number, floor: (x: number, 
     for (let j=0;j<11;j++) {
       const x = (j%2 ? 1 : -1)*pick(3.8,9.7)
       tuft(x,north(79.7+j*3.01+pick(-.8,.8)),pick(1.2,2.43))
+    }
+    return b.geometry()
+  }
+
+  const {bank,core}=land.area(ix,iz)
+  if (core?.kind==='nocturne') {
+    // A long low arcade seen twice, above and below the mirror.
+    const a=core.wide ? PI*.5 : 0
+    for (let n=-1;n<=1;n++) {
+      const t=n*8.2
+      vault(-sin(a)*t,cos(a)*t,a+.12*sin(phase+n),6.9-abs(n),n ? 6.7 : 10.2,!n)
+    }
+    bloom(2.9*cos(a),2.9*sin(a),phase,1.45,true)
+    return b.geometry()
+  }
+  if (core?.kind==='citrine') {
+    // A pleated sunburst. Its two tilted fans leave a walkable slit of sky.
+    const a=core.wide ? PI*.5 : 0
+    for (const hand of [-1,1]) {
+      const x=cos(a)*3.85*hand, z=sin(a)*3.85*hand
+      const yaw=a+(hand===1 ? 0 : PI)+.17*sin(phase)
+      for (let n=0;n<9;n++) {
+        const u=(n-4)/4, root: Point=[x,2.52,z]
+        blade(root,yaw+u*1.67,6.6+abs(u)*3.6,(17.5-10*u*u)*pick(.97,1.09),1.9,false,true)
+      }
+      bloom(x+2.7*sin(a),z-2.7*cos(a),yaw,2,true)
+    }
+    return b.geometry()
+  }
+  if (bank) {
+    // The eye can follow the saddle sideways between low, unequal banks.
+    const facing=Math.atan2(bank.z-iz*CELL,bank.x-ix*CELL)
+    for (let n=0;n<5;n++) {
+      const u=pick(-11,11),v=(n%2 ? 1 : -1)*pick(8,12)
+      const x=cos(facing)*u-sin(facing)*v, z=sin(facing)*u+cos(facing)*v
+      if (!n) bloom(x,z,facing,pick(2.2,3.8),true)
+      else tuft(x,z,pick(1.1,2.4))
     }
     return b.geometry()
   }

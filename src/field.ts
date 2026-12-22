@@ -6,6 +6,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { FIELD_SPAN, type Contact } from './contact'
 import type { Transfer } from './transfer'
 import stamp from './glsl/stamp.glsl?raw'
+import coat from './glsl/coat.glsl?raw'
 import pressure from './glsl/field.glsl?raw'
 import dye from './glsl/dye.glsl?raw'
 
@@ -25,6 +26,7 @@ export class LacquerField {
   readonly uniforms: {
     uField: { value: Texture }
     uDye: { value: Texture | null }
+    uCoats: { value: Texture | null }
     uHasDye: { value: boolean }
     uFieldSpan: { value: number }
     uTexel: { value: number }
@@ -96,7 +98,7 @@ export class LacquerField {
     this.dyeWrite = new WebGLRenderTarget(2 * size, 2 * size, filmOptions)
     this.uniforms = {
       uField: { value: this.read.texture },
-      uDye: { value: null }, uHasDye: { value: false },
+      uDye: { value: null }, uCoats: { value: null }, uHasDye: { value: false },
       uFieldSpan: { value: FIELD_SPAN }, uTexel: { value: 1 / size },
       uEncoded: { value: Number(encoded) }, uFieldCenter: { value: new Vector2() },
       uSkimPath: { value: new Float32Array(6 * 4) },
@@ -117,10 +119,20 @@ export class LacquerField {
       ...quad, uniforms: { ...common, ...this.inputs }, fragmentShader: stamp + pressure,
     }))
     this.tracer = new FullScreenQuad(new RawShaderMaterial({
-      ...quad, fragmentShader: stamp + dye,
-      uniforms: { ...common, ...this.film, uDye: this.uniforms.uDye, uHasDye: this.uniforms.uHasDye },
+      ...quad, fragmentShader: stamp + coat + dye,
+      uniforms: { ...common, ...this.film, uCoats: this.uniforms.uCoats,
+        uDye: this.uniforms.uDye, uHasDye: this.uniforms.uHasDye },
     }))
     this.reset()
+  }
+
+  get dyeMaterial() { return this.tracer.material }
+
+  contextLost() {
+    this.read.dispose()
+    this.write.dispose()
+    this.dyeRead.dispose()
+    this.dyeWrite.dispose()
   }
 
   reset(): void {
@@ -134,8 +146,13 @@ export class LacquerField {
 
   private clearFilm() {
     this.dyeLife = this.marks.uFanCount.value = 0
+    if (!this.uniforms.uHasDye.value) return
     this.uniforms.uHasDye.value = false
     this.uniforms.uDye.value = this.film.uDyeLow.value = null
+    // No tracer state survives the last wash. Don't retain two 1024²
+    // targets until the next animal or pearl, possibly many valleys away.
+    this.dyeRead.dispose()
+    this.dyeWrite.dispose()
   }
 
   private clearBed(): void {
@@ -238,7 +255,8 @@ export class LacquerField {
       tint[j + 3] = m.amount
       if (!m.amount) continue
       this.dyeLife = SETTLE_TIME
-      m.dye.toArray(tint, j)
+      if (m.slot>=0) tint[j]=-1-m.slot
+      else m.dye.toArray(tint, j)
       if (m.kind !== 'pearl' || m.radius < .45) continue
       // If every tip is still busy, retire the oldest feed, not its paint.
       if (fans === MAX_FANS) {

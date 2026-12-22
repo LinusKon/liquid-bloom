@@ -1,13 +1,18 @@
 import {
-  Color, Float32BufferAttribute, InstancedBufferGeometry, Mesh, NoBlending, ShaderMaterial,
-  Triangle, Vector3, WebGLRenderTarget, type Camera, type IUniform, type WebGLRenderer,
+  Color, Float32BufferAttribute, GLSL3, InstancedBufferGeometry, Mesh, NearestFilter, NoBlending,
+  RGBAIntegerFormat, ShaderMaterial, Triangle, UnsignedIntType, Vector3, WebGLRenderTarget,
+  type Camera, type IUniform, type WebGLRenderer,
 } from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { FIELD_SPAN } from './contact'
 import type { World } from './world'
 import ink from './glsl/ink.glsl?raw'
+import coat from './glsl/coat.glsl?raw'
 
-const samples = 12, capacity = 16, side = 72
+// Nine resident families (up to four each), extra slots in the grove and
+// cove (six and one), and five friends even if all are far from home.
+export const COAT_SLOTS = 48
+const pickups = 2, samples = 12, capacity = 16, side = 72
 const down = new Vector3(0,-1,0)
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), weights = new Vector3()
 const importance = { spray:0, wake:1, paw:2, pearl:3 }
@@ -19,6 +24,7 @@ export interface PaintMark {
   vx: number; vz: number
   radius: number; impact: number; amount: number
   dye: Color
+  slot: number
 }
 
 // A 2 × 2 patch per request gives the real ground material a local derivative
@@ -65,11 +71,11 @@ class Swatches {
   busy = false
 }
 
-// Each carrier owns its linear dye colour. Capture it at the point of contact,
-// before the next stir, with no dependence on what remains on the screen.
+// Pearls can dye saved flowers, so the game needs their RGB. For paws,
+// wet fur, prints and portraits all use the same resident slot on the GPU.
 export class Transfer {
   readonly marks: PaintMark[] = Array.from({length:capacity},()=>({
-    kind:'spray', x:0,y:0,z:0,vx:0,vz:0,radius:0,impact:0,amount:0,dye:new Color(0),
+    kind:'spray', x:0,y:0,z:0,vx:0,vz:0,radius:0,impact:0,amount:0,dye:new Color(0),slot:-1,
   }))
   count = 0
   onFeed?: (x:number,y:number,z:number,dye:Color)=>void
@@ -81,12 +87,22 @@ export class Transfer {
   private readonly slopes = new Float32Array(samples*3)
   private readonly probe = new Vector3()
   private readonly swatch = new WebGLRenderTarget(2*samples,2,{depthBuffer:false})
+  private coats = new WebGLRenderTarget(COAT_SLOTS,1,{
+    type:UnsignedIntType,format:RGBAIntegerFormat,depthBuffer:false,minFilter:NearestFilter,magFilter:NearestFilter,
+  })
+  private nextCoats = this.coats.clone()
+  private readonly pickupCount = {value:0}
+  private readonly pickup = new Float32Array(3*pickups)
+  private readonly pool = new Float32Array(3*pickups)
+  private absorb!: FullScreenQuad
   private readonly height = new WebGLRenderTarget(side,side,{depthBuffer:false})
   private readonly meter = new Uint8Array(side*side*4)
   private sampler!: Mesh<InstancedBufferGeometry,ShaderMaterial>
   private survey!: FullScreenQuad
   private surveyRequested = false
   private surveying = false
+  private surveyX?: number
+  private surveyZ=0
   private nextSurvey = 0
   private epoch = 0
   private left = Infinity
@@ -104,14 +120,38 @@ export class Transfer {
       vertexShader:sip,fragmentShader:bed,defines:{SIPHON:1},depthWrite:false,depthTest:false,blending:NoBlending,
     }))
     this.sampler.frustumCulled=false
+    uniforms.uCoats.value=this.coats.texture
+    this.absorb=new FullScreenQuad(new ShaderMaterial({
+      glslVersion:GLSL3,defines:{PICKUPS:pickups},fragmentShader:coat,
+      vertexShader:'void main(){ gl_Position=vec4(position,1.); }',
+      uniforms:{uCoats:uniforms.uCoats,uSwatch:{value:this.swatch.texture},uPickupCount:this.pickupCount,
+        uPickup:{value:this.pickup},uPool:{value:this.pool}},
+      depthWrite:false,depthTest:false,blending:NoBlending,
+    }))
     this.survey=new FullScreenQuad(new ShaderMaterial({
       uniforms,vertexShader:'void main(){ gl_Position=vec4(position,1.); }',fragmentShader:chart,
       depthWrite:false,depthTest:false,blending:NoBlending,
     }))
   }
 
+  // The integer sampler must point at an integer texture even on dry fur.
+  // All these passes use positions but no normals in Three's program key.
+  prime(renderer: WebGLRenderer, camera: Camera) {
+    renderer.initRenderTarget(this.coats)
+    renderer.compile(new Mesh(this.sampler.geometry,[this.sampler.material,this.absorb.material,this.survey.material]),camera)
+  }
+
+  contextLost() {
+    this.reset()
+    this.swatch.dispose()
+    this.coats.dispose()
+    this.nextCoats.dispose()
+    this.height.dispose()
+    this.sampler.geometry.dispose()
+  }
+
   reset() {
-    this.count=0
+    this.count=this.pickupCount.value=0
     this.epoch++
     this.pending=undefined
     for (const batch of this.batches) {
@@ -120,6 +160,7 @@ export class Transfer {
     }
     this.left=this.back=Infinity
     this.nextSurvey=0
+    this.surveyX=undefined
     this.surveyRequested=false
   }
 
@@ -130,18 +171,37 @@ export class Transfer {
     }
   }
 
-  private bed(x:number,y:number,z:number) {
+  private wet(x:number,y:number,z:number) {
     const {origin,shore}=this.world
     this.probe.set(x-origin.x,y+.19,z-origin.z)
     shore.cast(this.probe,down,.46,'solid')
-    return shore.target?.kind==='bed' ? shore.target.mesh : undefined
+    return shore.target?.kind==='bed' || shore.target?.kind==='pool' ? shore.target : undefined
   }
 
-  dip(x:number,y:number,z:number,into: Color) {
+  private colorCoat(slot:number,keep:number,swatch:number,water?:Color) {
+    const i=3*this.pickupCount.value++
+    this.pickup[i]=slot; this.pickup[i+1]=swatch; this.pickup[i+2]=keep
+    water?.toArray(this.pool,i)
+  }
+
+  dip(x:number,y:number,z:number,into: Color | number, keep=0) {
+    if (typeof into==='number' && this.pickupCount.value===pickups) return false
+    const surface=this.wet(x,y,z)
+    if (!surface) return false
+    if (surface.kind==='pool') {
+      for (const p of this.world.floats) if (p.mass===surface) {
+        if (typeof into==='number') this.colorCoat(into,keep,-1,p.color)
+        else {
+          this.cancel(into)
+          into.copy(p.color)
+        }
+        return true
+      }
+      return false
+    }
     const batch=this.pending ?? this.batches.find(b=>!b.busy)
     if (!batch || batch.used===samples) return false
-    const mesh=this.bed(x,y,z)
-    if (!mesh) return false
+    const {mesh}=surface
     const {point,triangle}=this.world.shore
     const {geometry:g}=mesh, pos=g.getAttribute('position'), indices=g.index!.array
     const i=indices[triangle], j=indices[triangle+1], k=indices[triangle+2]
@@ -150,9 +210,12 @@ export class Transfer {
       c.fromBufferAttribute(pos,k),weights)) return false
     // A pull changes the hit triangle, but not its original pigment UVs.
     this.pending=batch
-    this.cancel(into)
     const n=batch.used++
-    batch.colors[n]=into
+    if (typeof into==='number') this.colorCoat(into,keep,n)
+    else {
+      this.cancel(into)
+      batch.colors[n]=into
+    }
     point.toArray(this.places,3*n)
     const normal=g.getAttribute('normal'), uv=g.getAttribute('uv'), canopy=g.getAttribute('canopy')
     a.fromBufferAttribute(normal,i).multiplyScalar(weights.x)
@@ -172,8 +235,8 @@ export class Transfer {
     return true
   }
 
-  stamp(kind:Kind,x:number,y:number,z:number,vx:number,vz:number,radius:number,impact:number,dye?:Color,amount=1) {
-    if (!this.bed(x,y,z)) return
+  stamp(kind:Kind,x:number,y:number,z:number,vx:number,vz:number,radius:number,impact:number,dye?:Color|number,amount=1) {
+    if (!this.wet(x,y,z)) return
     let index=this.count
     if (index===capacity) {
       // A shower cannot crowd the player's pearl out of the same frame.
@@ -187,7 +250,10 @@ export class Transfer {
     const m=this.marks[index]
     m.kind=kind; m.x=x; m.y=y; m.z=z; m.vx=vx; m.vz=vz
     m.radius=radius; m.impact=impact
-    if (dye && amount>0 && dye.r+dye.g+dye.b>0) {
+    m.slot=-1
+    if (typeof dye==='number') {
+      m.slot=dye; m.amount=amount
+    } else if (dye && amount>0 && dye.r+dye.g+dye.b>0) {
       m.dye.copy(dye); m.amount=amount
       if (kind==='pearl') this.onFeed?.(x,y,z,m.dye)
     } else {
@@ -205,8 +271,8 @@ export class Transfer {
     return (value-128)/254
   }
 
-  // Both transfers use WebGL2 pixel-pack buffers. Don't stall a draw waiting
-  // for a fence, and don't let an old read dye a recycled paw after travel.
+  // Snapshot the samples before the next stir. The field may shift during
+  // that step, so keep the chart's actual origin with its samples.
   capture(renderer:WebGLRenderer,camera:Camera,time:number) {
     const batch=this.pending
     const survey=this.surveyRequested && !this.surveying && time>=this.nextSurvey
@@ -215,23 +281,49 @@ export class Transfer {
     const previous=renderer.getRenderTarget()
     try {
       if (batch) {
-        this.pending=undefined
         this.sampler.geometry.instanceCount=batch.used
         renderer.setRenderTarget(this.swatch)
         renderer.render(this.sampler,camera)
-        void this.collect(renderer,batch)
       }
       if (survey) {
         this.nextSurvey=time+.08
         renderer.setRenderTarget(this.height)
         this.survey.render(renderer)
-        void this.soundings(renderer)
+        const center=this.sampler.material.uniforms.uFieldCenter.value
+        this.surveyX=center.x+this.world.origin.x
+        this.surveyZ=center.y+this.world.origin.z
       }
     } finally { renderer.setRenderTarget(previous) }
   }
 
+  // Print the previous coat before mixing in its next colour. Delay the
+  // remaining readback fences until the expensive scene passes are queued.
+  finish(renderer: WebGLRenderer) {
+    if (this.pickupCount.value) {
+      const previous=renderer.getRenderTarget()
+      renderer.setRenderTarget(this.nextCoats)
+      this.absorb.render(renderer)
+      renderer.setRenderTarget(previous)
+      const old=this.coats
+      this.coats=this.nextCoats; this.nextCoats=old
+      this.sampler.material.uniforms.uCoats.value=this.coats.texture
+      this.pickupCount.value=0
+    }
+    const batch=this.pending
+    if (batch) {
+      if (batch.colors.some(Boolean)) void this.collect(renderer,batch)
+      else batch.used=0
+      this.pending=undefined
+    }
+    if (this.surveyX!==undefined) {
+      void this.soundings(renderer,this.surveyX,this.surveyZ)
+      this.surveyX=undefined
+    }
+  }
+
   private async collect(renderer:WebGLRenderer,batch:Swatches) {
     batch.busy=true
+    const epoch=this.epoch
     try {
       const data=batch.pixels
       await renderer.readRenderTargetPixelsAsync(this.swatch,0,0,2*batch.used,2,data)
@@ -244,24 +336,23 @@ export class Transfer {
           (data[p+2]+data[p+6]+data[q+2]+data[q+6])/1020)
       }
     } catch (e) {
-      if (!renderer.getContext().isContextLost()) throw e
+      if (epoch===this.epoch && !renderer.getContext().isContextLost()) throw e
     } finally {
       batch.colors.fill(undefined,0,batch.used)
       batch.busy=false; batch.used=0
     }
   }
 
-  private async soundings(renderer:WebGLRenderer) {
+  private async soundings(renderer:WebGLRenderer,x:number,z:number) {
     this.surveying=true
-    const center=this.sampler.material.uniforms.uFieldCenter.value
-    const x=center.x+this.world.origin.x, z=center.y+this.world.origin.z, epoch=this.epoch
+    const epoch=this.epoch
     try {
       await renderer.readRenderTargetPixelsAsync(this.height,0,0,side,side,this.meter)
       if (epoch===this.epoch) {
         this.left=x-FIELD_SPAN/2; this.back=z-FIELD_SPAN/2
       }
     } catch (e) {
-      if (!renderer.getContext().isContextLost()) throw e
+      if (epoch===this.epoch && !renderer.getContext().isContextLost()) throw e
     } finally { this.surveying=false }
   }
 }

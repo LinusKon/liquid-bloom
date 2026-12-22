@@ -24,6 +24,19 @@ export class Controls {
   private readonly slideButton = document.getElementById('slide')!
   private touchSprint = false
   private sprinting = false
+  private ride = false
+  private glide = false
+  private readonly mouse = matchMedia('(pointer: fine)')
+  private readonly mouseButton = document.getElementById('mouse-look')!
+  private freeCursor = false
+  private looking = false
+  private captured = false
+  private enteringLook = false
+  private retryLock = false
+  mouseLook = true
+  browsing = false
+  onUnlock?: () => void
+  carving = false
   private slideTap = 0
   private jumpTap = 0
   private yawGoal = 0
@@ -36,6 +49,7 @@ export class Controls {
   readonly studio: Studio
   stirring = false
   tap = false
+  leaping = false // Space or the jump button is down
   active = false
   travelling = false
   resting = false
@@ -43,16 +57,42 @@ export class Controls {
 
   get interactive() { return this.active && !this.travelling && !this.resting }
 
-  constructor(canvas: HTMLCanvasElement, studio: Studio, private readonly stop: () => void) {
+  constructor(private readonly canvas: HTMLCanvasElement, studio: Studio, private readonly stop: () => void) {
     this.studio = studio
+    const swapMouse=()=>{
+      this.freeCursor=!this.freeCursor
+      canvas.focus({preventScroll:true})
+      this.syncLook()
+    }
+    this.mouseButton.addEventListener('click',()=>{
+      if (this.retryLock) { canvas.focus({preventScroll:true}); this.capture() }
+      else swapMouse()
+    })
+    // After a browser Esc, only a fresh gesture can reacquire the lock.
+    // Don't keep asking in the animation loop or force two Tab presses.
+    canvas.addEventListener('click',()=>{ if (this.retryLock) this.capture() })
+    document.addEventListener('pointerlockerror',this.declined)
+    document.addEventListener('pointerlockchange',()=>{
+      const locked=document.pointerLockElement===canvas
+      if (locked && !this.looking) { document.exitPointerLock(); return }
+      const escaped=this.captured && !locked && this.looking
+      this.captured=locked
+      if (locked) { this.retryLock=false; this.mouseButton.textContent='Tab · Cursor' }
+      canvas.classList.toggle('captured',locked)
+      if (escaped) this.onUnlock?.()
+    })
     this.slideButton.addEventListener('pointerdown',e=>{
       e.preventDefault()
-      if (this.interactive && this.sprinting && !studio.enabled) this.slideTap=.16
+      if (this.interactive && (this.sprinting || this.ride || this.glide) && !studio.enabled) this.slideTap=.16
     })
-    document.getElementById('jump')!.addEventListener('pointerdown',e=>{
+    const jump=document.getElementById('jump')!
+    jump.addEventListener('pointerdown',e=>{
       e.preventDefault()
-      if (this.interactive && !studio.enabled) this.jumpTap=.14
+      if (!this.interactive || studio.enabled) return
+      this.jumpTap=.14
+      this.leaping=true
     })
+    for (const end of ['pointerup','pointercancel','pointerleave']) jump.addEventListener(end,()=>{ this.leaping=false })
     const clearStick = () => {
       this.walker = -1
       this.stick.hidden = true
@@ -60,7 +100,8 @@ export class Controls {
       this.stick.classList.remove('sprint')
       this.touchMove.set(0, 0)
     }
-    const point = (e: PointerEvent) => this.cursor.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight)
+    const point = (e: PointerEvent) => this.captured ? this.cursor :
+      this.cursor.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight)
     const zoomBy = (ratio: number) => { this.zoom=Math.min(1.77,Math.max(.49,this.zoom*ratio)) }
     const orbit = (dx: number, dy: number) => {
       const rate=Math.min(.006,3.3/Math.max(innerHeight,innerWidth*.68))
@@ -79,7 +120,7 @@ export class Controls {
     canvas.addEventListener('pointerdown', e => {
       if (!this.interactive || (e.button!==0 && e.button!==2)) return
       const touch = e.pointerType==='touch'
-      const steer = touch && e.clientX<innerWidth*.43 && (!studio.enabled || (e.clientY>innerHeight*.62 && e.clientX<innerWidth*.24))
+      const steer = touch && !studio.channel && e.clientX<innerWidth*.43 && (!studio.enabled || (e.clientY>innerHeight*.62 && e.clientX<innerWidth*.24))
       if (touch && this.pinch===-1 && this.walker===-1 && (this.pen!==-1 || (this.aim!==-1 && !steer))) {
         // A second finger lifts the brush before the orbit starts. Neither
         // finger can leave a stray dab when the pinch ends.
@@ -111,13 +152,16 @@ export class Controls {
           this.downAt=performance.now()
           this.releasePoint=false
           this.firstAim=true
-          this.lastAim.set(e.clientX,e.clientY)
+          if (this.captured) {
+            this.reach()
+            this.lastAim.set((1+this.cursor.x)*innerWidth*.5,(1-this.cursor.y)*innerHeight*.5)
+          } else this.lastAim.set(e.clientX,e.clientY)
           this.aimStart.copy(this.lastAim)
           this.dragging=studio.enabled || e.button===2 || e.altKey
           this.stirring=false
         }
       } else return
-      canvas.setPointerCapture(e.pointerId)
+      if (!this.captured) canvas.setPointerCapture(e.pointerId)
     })
     canvas.addEventListener('pointermove', e => {
       if (!this.interactive) return
@@ -140,16 +184,22 @@ export class Controls {
       } else if (e.pointerId===this.pen) {
         studio.move(point(e))
       } else if (e.pointerId===this.aim) {
-        const dx=e.clientX-this.lastAim.x, dy=e.clientY-this.lastAim.y
-        this.lastAim.set(e.clientX,e.clientY)
+        const dx=this.captured ? e.movementX : e.clientX-this.lastAim.x
+        const dy=this.captured ? e.movementY : e.clientY-this.lastAim.y
+        this.lastAim.set(Math.max(0,Math.min(innerWidth,this.lastAim.x+dx)),Math.max(0,Math.min(innerHeight,this.lastAim.y+dy)))
         if (!this.dragging && performance.now()-this.downAt>=HOLD_MS) this.stirring=true
         if (!this.stirring && (this.dragging || this.lastAim.distanceToSquared(this.aimStart)>36)) {
           this.dragging=true
           orbit(dx,dy)
         }
       } else if (e.pointerType!=='touch' && !this.releasePoint) {
-        this.hover=true
-        point(e)
+        if (this.looking && !studio.enabled && !this.browsing) {
+          // Some windows recenter from the old menu button with a single
+          // screen-sized move. It is not a turn of the player's head.
+          const {movementX:x,movementY:y}=e
+          if (!this.enteringLook || Math.abs(x)+Math.abs(y)<96) orbit(x,y)
+          if (x || y) this.enteringLook=false
+        } else { this.hover=true; point(e) }
       }
     })
     const release = (e: PointerEvent) => {
@@ -173,7 +223,7 @@ export class Controls {
           // final point once without starting another pickup or tap.
           if (this.stirring) {
             this.releasePoint=true
-            this.lastAim.set(e.clientX,e.clientY)
+            if (!this.captured) this.lastAim.set(e.clientX,e.clientY)
           } else this.tap=true
         }
         this.aim=-1
@@ -196,21 +246,65 @@ export class Controls {
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.code==='Tab' && !e.shiftKey && !this.mouseButton.hidden) {
+        if (!e.repeat) swapMouse()
+        e.preventDefault()
+        return
+      }
       if (zKey) {
-        if (e.shiftKey && !e.repeat && !studio.enabled) this.slideTap=.16
+        if ((this.ride || this.glide || e.shiftKey) && !e.repeat && !studio.enabled) this.slideTap=.16
         return
       }
       if (e.code==='Space') {
         e.preventDefault()
-        if (!e.repeat && !studio.enabled) this.jumpTap=.14
+        if (!e.repeat && !studio.enabled) {
+          this.jumpTap=.14
+          this.leaping=true
+        }
         return
       }
       if (e.code.startsWith('Arrow')) e.preventDefault()
       if (e.repeat) return
       this.keys.add(e.code)
     })
-    window.addEventListener('keyup',e=>this.keys.delete(e.code))
+    window.addEventListener('keyup',e=>{
+      this.keys.delete(e.code)
+      if (e.code==='Space') this.leaping=false
+    })
     window.addEventListener('blur',()=>this.clear())
+  }
+
+  private reach() { this.cursor.set(Math.min(.53,.22*innerHeight/innerWidth),-.38) }
+
+  private readonly declined=()=>{
+    if (!this.looking || document.pointerLockElement===this.canvas) return
+    this.retryLock=true
+    this.mouseButton.textContent='Click · Lock mouse'
+  }
+
+  private capture() {
+    this.retryLock=false
+    this.enteringLook=true
+    // Browsers without Pointer Lock still have hover look inside the
+    // canvas. Older implementations signal refusal via pointerlockerror.
+    this.canvas.requestPointerLock?.()?.catch(this.declined)
+  }
+
+  syncLook(browsing=this.browsing) {
+    this.browsing=browsing
+    const canLook=this.mouseLook && this.mouse.matches && this.interactive && !this.studio.enabled && !browsing
+    if (this.mouseButton.hidden===canLook) this.mouseButton.hidden=!canLook
+    const look=canLook && !this.freeCursor
+    if (this.looking===look) return
+    this.looking=look
+    this.mouseButton.textContent=look ? 'Tab · Cursor' : 'Tab · Look'
+    this.hover=false
+    this.aim=-1
+    this.tap=this.stirring=this.releasePoint=false
+    if (!look) {
+      this.captured=this.retryLock=false
+      if (document.pointerLockElement===this.canvas) document.exitPointerLock()
+    } else this.capture()
   }
 
   look(yaw=0, pitch=-.10) {
@@ -229,7 +323,7 @@ export class Controls {
     this.slideTap=this.jumpTap=0
     this.stop()
     this.move.set(0,0)
-    this.tap=this.stirring=this.hover=this.releasePoint=false
+    this.tap=this.stirring=this.hover=this.releasePoint=this.leaping=false
     this.keys.clear()
     this.studio.finish(false)
   }
@@ -243,10 +337,17 @@ export class Controls {
     return jump
   }
 
-  takeSlide(ready: boolean, dt: number) {
-    const launch=this.sprinting && ready && this.slideTap>0
-    this.slideTap=launch || !this.sprinting ? 0 : Math.max(0,this.slideTap-dt)
-    const show=this.walker!==-1 && this.sprinting && ready && !launch
+  takeSlide(ready: boolean, dt: number, ride: boolean, glide: boolean) {
+    if (this.ride!==ride || this.glide!==glide) {
+      this.ride=ride; this.glide=glide
+      const label=ride ? 'Ride' : glide ? 'Glide' : 'Slide'
+      this.slideButton.querySelector('span')!.textContent=label
+      this.slideButton.title=label+' (Z)'
+    }
+    const can=this.sprinting || ride || glide
+    const launch=can && ready && this.slideTap>0
+    this.slideTap=launch || !can ? 0 : Math.max(0,this.slideTap-dt)
+    const show=(ride || glide || (this.walker!==-1 && this.sprinting)) && ready && !launch
     if (this.slideButton.hidden===show) this.slideButton.hidden=!show
     return launch
   }
@@ -257,11 +358,12 @@ export class Controls {
     this.yawGoal+=(Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*dt*1.8
     this.pitchGoal+=(Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown')))*dt*1.22
     this.pitchGoal=Math.max(-1.46,Math.min(.315,this.pitchGoal))
-    const ease=1-Math.exp(-24*dt)
+    const ease=1-Math.exp(-(this.looking ? 45 : 24)*dt)
     this.yaw+=(this.yawGoal-this.yaw)*ease
     this.pitch+=(this.pitchGoal-this.pitch)*ease
     const strafe=this.touchMove.x+Number(keys.has('KeyD'))-Number(keys.has('KeyA'))
     const forward=-this.touchMove.y+Number(keys.has('KeyW'))-Number(keys.has('KeyS'))
+    this.carving=Math.abs(strafe)>.28 || forward<-.24
     const s=Math.sin(this.yaw), c=Math.cos(this.yaw)
     this.move.set(c*strafe+s*forward,s*strafe-c*forward).clampLength(0,1)
     this.sprinting=!this.studio.enabled && this.move.lengthSq()>.01 &&
@@ -280,7 +382,7 @@ export class Controls {
       this.stirring=!this.studio.enabled && keys.has('KeyE')
       // Reach around the right shoulder rather than hiding the beads
       // behind the walker. Keep the reach in world space on tall screens.
-      if (this.stirring) this.cursor.set(Math.min(.53,.22*innerHeight/innerWidth),-.38)
+      if (this.stirring) this.reach()
     }
   }
 }

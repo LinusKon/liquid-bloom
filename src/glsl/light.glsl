@@ -4,7 +4,7 @@ uniform vec4 uNib;
 uniform vec4 uFlight, uPulse;
 uniform vec2 uPulseInfo, uSeed;
 uniform float uLevel;
-uniform sampler2D uPigments;
+uniform highp sampler2DArray uPigments;
 uniform sampler2D uLandscape;
 uniform vec2 uMapScale;
 uniform highp sampler2DShadow uSunDepth;
@@ -25,11 +25,11 @@ vec4 n4(vec2 p) {
     return texture(uNoise,(floor(p)+f*f*(3.-2.*f)+.5)/256.)-.5;
 }
 float paintLod(float s) {
-    // Each recipe occupies sixteen equal scanlines, one at mip four.
+    // Preserve the finest threads at distance. Each recipe is its own layer.
     return clamp(log2(max(fwidth(s)*1400.,1.)),0.,4.);
 }
 vec3 samplePaint(float row, float s, float lod) {
-    return textureLod(uPigments,vec2(s,(row+.5)/16.),lod).rgb;
+    return textureLod(uPigments,vec3(s,.5,row),lod).rgb;
 }
 vec3 paint(float row, float s) {
     return samplePaint(row,s,paintLod(s));
@@ -63,6 +63,9 @@ uniform float uCoast;
 float basin() {
     return mod(3.*uSeed.x+5.*uSeed.y+7.,8.);
 }
+float bayBlend(vec2 here) {
+    return smoothstep(7.8,14.,length((here-vec2(0.,1.8))*vec2(.74,1.)));
+}
 // x: a continuous location among eight neighbouring recipes. y: how far
 // the new colour has invaded the original bay. Bend the 33 m current with
 // a second one at half scale. Integer frequencies survive a climate wrap.
@@ -81,8 +84,7 @@ vec2 province(vec2 p) {
     float falls = 2.34*smoothstep(27.,47.,depth)+2.53*smoothstep(55.,81.,depth);
     float gorge = (1.-smoothstep(9.,28.,abs(here.x)))*(1.-smoothstep(92.,129.,depth));
     shift = mix(fork,shift+falls*gorge,smoothstep(17.,34.,length(here)));
-    float wild = smoothstep(7.8,14.,length((here-vec2(0.,1.8))*vec2(.74,1.)));
-    vec2 region=provinceFlow(p,vec2(basin()+shift,wild));
+    vec2 region=provinceFlow(p,vec2(basin()+shift,bayBlend(here)));
     if (uCoast>0.) {
         // A trail of reflected colour leads out of each pool. Interpolate on
         // the closed chain of eight dyes, never through a whole rainbow.
@@ -96,6 +98,8 @@ vec2 province(vec2 p) {
         }
         region.x+=trail*(mod(shore+.55*tide.g+.36*eddy.w-region.x+4.,8.)-4.);
     }
+    vec2 basinDye=textureLod(uLandscape,(p+2.6*tide.xy+2.1*eddy.zw)*uMapScale.x+.5,0.).ba;
+    region.x=mix(region.x,.45*tide.x+.34*eddy.y,basinDye.y)+8.*basinDye.x;
     return region;
 }
 vec3 sampleLocal(vec2 region, float layer, float s, float lod) {
@@ -195,31 +199,51 @@ vec3 horizon(vec3 d) {
     sky=mix(sky,high,smoothstep(.19,.84,h));
     if (any(greaterThan(uDusk,vec3(0.)))) {
         float dome=smoothstep(.015,.59,h);
-        sky=mix(sky,mix(vec3(1.26,.64,.27),vec3(.044,.34,.42),dome),uDusk.x*.82);
+        sky=mix(sky,mix(vec3(.54,.97,.89),vec3(.014,.17,.39),dome),uDusk.x);
         sky=mix(sky,mix(vec3(1.36,.68,.56),vec3(.231,.36,.82),dome),uDusk.y*.93);
-        sky=mix(sky,mix(vec3(.86,.152,.167),vec3(.042,.031,.216),dome),uDusk.z*.97);
+        sky=mix(sky,mix(vec3(.214,.058,.17),vec3(.009,.012,.083),dome),uDusk.z);
     }
-    sky+=vec3(.3,.088,.012)*beam+vec3(.72,.385,.099)*sq(sq(sq(beam)));
+    vec3 gold=vec3(.3,.088,.012)*beam+vec3(.72,.385,.099)*sq(sq(sq(beam)));
+    sky+=mix(gold,vec3(.068,.111,.37)*beam,uDusk.z);
     return sky;
 }
-vec3 atmosphere(vec3 col, vec3 p, vec3 v) {
+// Ground that no paint has reached. Its forms and highlights stay, its dye is
+// gone. The colour comes back from the roots outwards, behind a glowing front.
+uniform sampler2D uParched;
+uniform vec3 uTide;
+vec3 parch(vec3 col, vec3 p) {
+    vec4 site=textureLod(uParched,p.xz/256.+.5,0.);
+    float dry=site.r*(1.-smoothstep(1.9,7.2,abs(p.y+32.-128.*site.b)));
+    float front=8.*site.g-4.;
+    float grey=sqrt(max(0.,dot(col,vec3(.31,.52,.17))));
+    vec3 chalk=mix(vec3(.07,.075,.115),vec3(1.05,1.,.95),smoothstep(.1,1.02,grey));
+    col=mix(col,chalk,.95*dry*smoothstep(-.3,.45,front));
+    return col+uTide*site.a*dry*exp(-5.*front*front);
+}
+vec3 haze(vec3 col, vec3 p, vec3 v) {
     float range=length(p-cameraPosition);
-    if (range<=12.) return col;
+    const float clear=8.5;
+    if (range<=clear) return col;
     // Mean density of an exponential layer on the *visible* segment
     // beyond the clear foreground. Integrate from its lower endpoint so
     // descending rays stay bounded; take the horizontal limit explicitly.
-    float start=mix(cameraPosition.y,p.y,12./range);
+    float start=mix(cameraPosition.y,p.y,clear/range);
     float dh=abs(p.y-start)*.093;
     float column=dh<.001 ? 1.-.5*dh : (1.-exp(-dh))/dh;
     float valley=column*exp(-.093*max(0.,min(start,p.y)));
-    float haze=range-12.;
-    float air=1.-exp(-(.000065*haze+.0031)*haze*(.65+.35*valley));
+    float haze=range-clear;
+    float air=1.-exp(-(.000048*haze+.0105)*haze*(.67+.46*valley));
     float west=sq(sq(sat(dot(-v,SUN))));
     vec3 shade=mix(vec3(.19,.133,.355),vec3(.087,.111,.29),valley);
     vec3 mist=mix(shade,vec3(.47,.166,.201),west);
-    mist+=uDusk.x*vec3(-.028,.142,.045)+uDusk.y*vec3(.21,.133,.14)-uDusk.z*vec3(.05,.08,.08);
+    mist=mix(mist,vec3(.096,.266,.39)+vec3(.22,.18,.09)*west,uDusk.x);
+    mist+=uDusk.y*vec3(.21,.133,.14);
+    mist=mix(mist,mix(vec3(.033,.033,.128),vec3(.138,.057,.212),west),uDusk.z);
     if (range>46.) mist=mix(mist,horizon(-v),.84*smoothstep(46.,185.,range));
     return mix(col,mist,air);
+}
+vec3 atmosphere(vec3 col, vec3 p, vec3 v) {
+    return haze(parch(col,p),p,v);
 }
 
 // The water sees through the opening between the banks. Reuse this
@@ -250,7 +274,8 @@ vec3 litVarnish(vec3 body, vec3 n, vec3 v, vec3 p, float gloss, float film, floa
     // A cool, occluded underside and the warmer grazing sun should not
     // cancel each other on vertical surfaces. Keep colour in the shadow.
     float back=sat(dot(-n,SUN));
-    vec3 light=fill*(.44+.53*sun) + vec3(1.26,.987,.787)*facing*sun;
+    vec3 daylight=vec3(1.26,.987,.787)+uDusk.x*vec3(-.3,.09,.34);
+    vec3 light=fill*(.44+.53*sun) + mix(daylight,vec3(.47,.46,.86),uDusk.z)*facing*sun;
     light+=vec3(.164,.050,.039)*sq(back)*sun*(.52+.48*wet);
     // Longer paths through the dye preferentially lose its weaker channels.
     float depth = (.121+.243*wet)*(1.-.71*nv);

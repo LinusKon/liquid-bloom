@@ -6,6 +6,9 @@
   --foot:max(22px,env(safe-area-inset-bottom)); --edge:max(20px,env(safe-area-inset-left));
 }
 #nursery { inset:0; }
+#welcome:not([hidden]) ~ #garden-note.advice { display:none; }
+#game:has(#welcome:not([hidden])) #studio[data-channel] #hint { visibility:hidden; }
+#game.travelling #menu-garden { display:none; }
 #game:not(.playing) :is(#nursery,#notices), #bay.shaping ~ #nursery,
 #bay.shaping ~ #notices #garden-note, #game.travelling :is(#nursery,#jump,#slide,#garden-note) { display:none; }
 #nursery button, #skip {
@@ -74,6 +77,13 @@
 #nursery [data-tier='3'] { --tone:#ffdd81; }
 #nursery [data-tier='3'] .pip { box-shadow:0 0 10px #ffdf778c,inset 1px 2px 4px #fff9; }
 #harvest [data-tier='2'], #harvest [data-tier='3'] { border-color:var(--tone); }
+#harvest #pluck:is([data-action=find],[data-action=wake]) { --tone:#91fff1; border-color:#adfff282; }
+#harvest #pluck:is([data-action=find],[data-action=wake]) .pip {
+  border-radius:70% 12% 70% 54%; transform:rotate(-45deg);
+  background:radial-gradient(ellipse at 46% 25%,#fff 3%,#8effdf 28%,#33c2d6 63%,#996bee);
+}
+#harvest #pluck[data-action=take] { --tone:#ffe58a; border-color:var(--tone); }
+#dock #garden.homecoming { background:#ffe7a7; color:#27162b; }
 .flower-label { text-align:left; }
 #nursery em { color:var(--tone); font:500 11px/1.2 var(--sans); }
 .flower-label em { display:block; margin-top:1px; font-size:10.5px; }
@@ -261,6 +271,10 @@
   #nursery .pip { width:15px; height:15px; }
   #harvest:has(#plant:not([hidden])) #pluck span { font-size:0; }
   #harvest:has(#plant:not([hidden])) #pluck span::before { content:'Pick'; font-size:13px; }
+  #harvest:has(#plant:not([hidden])) #pluck[data-action=find] span::before { content:'Find bloom'; }
+  #harvest:has(#plant:not([hidden])) #pluck[data-action=wake] span::before { content:'Wake bloom'; }
+  #harvest:has(#plant:not([hidden])) #pluck[data-action=take] span::before { content:'Take flower'; }
+  #harvest:has(#plant:not([hidden])) #pluck span em { display:none; }
   #harvest:has(#plant:not([hidden])) #pluck .pip { display:none; }
   #harvest #pet span { max-width:96px; line-height:1.1; text-wrap:balance; white-space:normal; }
   #line { font-size:15px; }

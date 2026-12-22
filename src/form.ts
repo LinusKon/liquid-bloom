@@ -1,22 +1,22 @@
-import { Mesh, type BufferAttribute, type BufferGeometry, type Material } from 'three'
+import { Mesh, type BufferAttribute, type BufferGeometry, type Material, type Vector2 } from 'three'
 import type { Plot } from './habitat'
 import { apron, shoulder } from './relief'
 import { weight, type Stroke } from './space'
 
-export type Kind = 'bed' | 'body' | 'veil' | 'cast'
-export type Settling = { lift: number; wet: ((load: number)=>void)[] }
+export type Kind = 'bed' | 'body' | 'veil' | 'cast' | 'bloom' | 'pool'
 export type Extent = { left:number; right:number; back:number; front:number }
 type LaterPlots = (stroke: Stroke) => readonly Plot[]
 
-export function bounds(stroke: Stroke, start = 0): Extent {
+export function bounds(stroke: Stroke): Extent {
   let left=Infinity, right=-Infinity, back=Infinity, front=-Infinity
-  for (let i=start; i<stroke.points.length; i++) {
+  for (let i=0; i<stroke.points.length; i++) {
     const [x,,z] = stroke.points[i], radius=stroke.radii?.[i] ?? stroke.radius
     left=Math.min(left,x-radius); right=Math.max(right,x+radius)
     back=Math.min(back,z-radius); front=Math.max(front,z+radius)
   }
   // A grab can move a capsule centre and its existing melt cuts together.
-  const r = stroke.kind === 'pull' ? 3.8 : .65
+  // The banks of a channel lean out as far as its floor lies below them.
+  const r = stroke.kind === 'pull' ? 3.8 : stroke.trough ? 2.2 : .65
   return {left:left-r,right:right+r,back:back-r,front:front+r}
 }
 
@@ -43,7 +43,7 @@ function tilt(n: Float32Array, i: number, gradient: number, x: number, y: number
 // A grab is a 3-D displacement field, not a modification of the projected
 // silhouette. Vertices duplicated at a seam receive exactly the same motion.
 function bend(positions: Float32Array, rest: Float32Array, normals: Float32Array, original: Float32Array,
-  x: number, z: number, stroke: Stroke, ground: boolean, laterPlots: LaterPlots, wet?: number[]) {
+  x: number, z: number, stroke: Stroke, ground: boolean, laterPlots: LaterPlots) {
   const { points, radius } = stroke
   const [ax,ay,az] = points[0]
   const r2 = radius*radius
@@ -83,9 +83,6 @@ function bend(positions: Float32Array, rest: Float32Array, normals: Float32Array
       positions[i] += dx*f*lateral
       positions[i+1] += dy*f
       positions[i+2] += dz*f*lateral
-      // Reuse the actual grip weights, even when a sideways pull reaches the
-      // bed's travel limit. No second brush at the (more distant) cursor.
-      if (wet) wet.push(i,positions[i+1],normals[i],normals[i+1],normals[i+2],f,gradient,px,py,pz)
       moved = true
     }
   } else {
@@ -117,24 +114,58 @@ function bend(positions: Float32Array, rest: Float32Array, normals: Float32Array
   return moved
 }
 
-// A cast block can contain several separate objects. Only the new bead and
-// its lowered neck should settle, never an older post across an air gap.
-function onNeck(stroke: Stroke, x: number, y: number, z: number) {
-  const {points,radii}=stroke, last=points.length-1
-  let left=1.8*radii![last]
-  for (let i=last;i>=0;i--) {
-    const a=points[i], b=points[Math.max(0,i-1)]
-    const dx=b[0]-a[0], dy=b[1]-a[1], dz=b[2]-a[2]
-    const d2=dx*dx+dy*dy+dz*dz, length=Math.sqrt(d2)
-    const px=x-a[0], py=y-a[1], pz=z-a[2]
-    const t=d2 ? Math.max(0,Math.min(1,left/length,(px*dx+py*dy+pz*dz)/d2)) : 0
-    // Half a voxel of tolerance for the interpolated isosurface.
-    const radius=radii![i]+t*(radii![Math.max(0,i-1)]-radii![i])+.0625
-    if ((px-dx*t)**2+(py-dy*t)**2+(pz-dz*t)**2<=radius*radius) return true
-    left-=length
-    if (left<=0 || i<=1) break
+// The valley swept by a melt on open ground: a round floor whose banks keep
+// the slope they have at the brush radius. Take the lower of this and the
+// paint already there. Digging a line twice changes nothing, and two tiles
+// find the same bank without knowing about each other.
+const BANK=1.24, LIP=.17
+function channel(positions: Float32Array, normals: Float32Array, x: number, z: number, stroke: Stroke, laterPlots: LaterPlots) {
+  const {points,radius}=stroke, bowl=.5*BANK/radius, box=bounds(stroke)
+  const left=box.left-x, right=box.right-x, back=box.back-z, front=box.front-z
+  let moved=false, plots: readonly Plot[] | undefined
+  for (let i=0;i<positions.length;i+=3) {
+    const u=positions[i], w=positions[i+2]
+    if (u<left || u>right || w<back || w>front) continue
+    const px=x+u, pz=z+w, y=positions[i+1]
+    let floor=Infinity, gx=0, gz=0
+    for (let j=points.length===1 ? 0 : 1;j<points.length;j++) {
+      const a=points[Math.max(0,j-1)], b=points[j]
+      const dx=b[0]-a[0], dz=b[2]-a[2], length2=dx*dx+dz*dz
+      const t=length2 ? Math.min(1,Math.max(0,((px-a[0])*dx+(pz-a[2])*dz)/length2)) : 0
+      const ex=px-a[0]-dx*t, ez=pz-a[2]-dz*t, d2=ex*ex+ez*ez
+      const fall=b[1]-a[1], base=a[1]+fall*t
+      if (base>=floor) continue
+      const d=Math.sqrt(d2)
+      const h=base+(d<radius ? bowl*d2 : BANK*(d-.5*radius))
+      if (h>=floor) continue
+      floor=h
+      const lean=d<radius ? 2*bowl : BANK/d, run=t>0 && t<1 ? fall/length2 : 0
+      gx=ex*lean+dx*run; gz=ez*lean+dz*run
+    }
+    if (floor>=y+LIP) continue
+    const keep=Math.max(0,Math.min(1,.5+.5*(floor-y)/LIP))
+    const n=Math.max(.05,normals[i+1]), sx=-normals[i]/n, sz=-normals[i+2]/n
+    let drop=floor+(y-floor)*keep-LIP*keep*(1-keep)-y
+    let ox=(1-keep)*(gx-sx), oz=(1-keep)*(gz-sz)
+    // A garden founded later has already been levelled across this channel.
+    plots ??= laterPlots(stroke)
+    let buried=false
+    for (const plot of plots) {
+      const e=px-plot.x, f=pz-plot.z, d=Math.sqrt(e*e+f*f)
+      if (d>=apron) continue
+      if (d<=apron-shoulder) { buried=true; break }
+      const t=(apron-d)/shoulder, gain=1-t*t*(3-2*t), derivative=6*t*(1-t)/(shoulder*d)
+      ox=ox*gain+drop*e*derivative; oz=oz*gain+drop*f*derivative
+      drop*=gain
+      break
+    }
+    if (buried) continue
+    positions[i+1]=y+drop
+    const nx=-(sx+ox), nz=-(sz+oz), inverse=1/Math.sqrt(nx*nx+1+nz*nz)
+    normals[i]=nx*inverse; normals[i+1]=inverse; normals[i+2]=nz*inverse
+    moved=true
   }
-  return false
+  return moved
 }
 
 export class Mass {
@@ -142,6 +173,14 @@ export class Mass {
   readonly x: number
   readonly z: number
   readonly kind: Kind
+  // Take-off speed at a point of the floating frame, where a skin is taut.
+  bounce?: (x: number, z: number) => number
+  // Everything but the stem carries a walker from above and lets one pass
+  // from below.
+  airy = false
+  // It can also be a path. How far a point lies beyond its outer edge, and the
+  // way back; undefined where there is none.
+  hold?: (x: number, y: number, z: number, inward: Vector2) => number | undefined
   private rest?: Float32Array
   private normals?: Float32Array
   private readonly footprint: Extent
@@ -151,7 +190,7 @@ export class Mass {
     this.x = x; this.z = z; this.kind = kind
     this.mesh = new Mesh(geometry,material)
     this.mesh.renderOrder = kind==='veil' ? 6 : kind==='bed' ? 2 : 1
-    if (kind!=='bed') this.mesh.layers.enable(1)
+    if (kind!=='bed' && kind!=='pool') this.mesh.layers.enable(1)
     if (!geometry.boundingBox) geometry.computeBoundingBox()
     const {min,max} = geometry.boundingBox!
     this.footprint = {left:min.x+x,right:max.x+x,back:min.z+z,front:max.z+z}
@@ -168,97 +207,44 @@ export class Mass {
       Math.min(box.back,this.z+min.z),Math.max(box.front,this.z+max.z))
   }
 
-  // Casts are rebuilt from an implicit volume, so they have no persistent
-  // vertex indices across the gesture. Locate the fresh surface after meshing.
-  wetLip(stroke: Stroke, settling: Settling) {
-    const g=this.mesh.geometry, box=g.boundingBox!
-    const last=stroke.points.length-1, end=stroke.points[last]
-    const x=end[0]-this.x, y=end[1], z=end[2]-this.z
-    const radius=stroke.radii ? 2.15*stroke.radii[last] : 1.08*stroke.radius
-    if (x+radius<box.min.x || x-radius>box.max.x || z+radius<box.min.z || z-radius>box.max.z ||
-        y+radius<box.min.y || y-radius>box.max.y) return
-    const p=g.getAttribute('position'), n=g.getAttribute('normal')
-    const vertices=p.array as Float32Array, normals=n.array as Float32Array
-    const affected: number[] = [], r2=radius*radius
-    for (let i=0; i<vertices.length; i+=3) {
-      const dx=vertices[i]-x, dy=vertices[i+1]-y, dz=vertices[i+2]-z
-      const d2=dx*dx+dy*dy+dz*dz
-      if (d2>=r2) continue
-      if (stroke.radii && !onNeck(stroke,dx+end[0],dy+y,dz+end[2])) continue
-      const t=d2/r2
-      affected.push(i,vertices[i+1],normals[i],normals[i+1],normals[i+2],
-        weight(d2,radius),-12*t*(1-t)/r2,dx,dy,dz)
-    }
-    this.relax(affected,settling)
-  }
-
-  // Only Y moves, so Shore's XZ bins remain valid. Restore exact Float32
-  // data at rest, including at duplicated cell and block edges.
-  private relax(affected: number[], {lift,wet}: Settling) {
-    if (!affected.length) return
-    const g=this.mesh.geometry, box=g.boundingBox!
-    const p=g.getAttribute('position') as BufferAttribute, n=g.getAttribute('normal') as BufferAttribute
-    const vertices=p.array as Float32Array, normals=n.array as Float32Array
-    const first=affected[0], count=affected[affected.length-10]+3-first
-    const top=box.max.y
-    box.max.y+=lift
-    if (!g.boundingSphere) g.computeBoundingSphere()
-    const reach=g.boundingSphere!.radius
-    g.boundingSphere!.radius+=lift
-    wet.push(load => {
-      const amount=load*lift
-      for (let j=0; j<affected.length; j+=10) {
-        const i=affected[j]
-        vertices[i+1]=affected[j+1]+amount*affected[j+5]
-        normals[i]=affected[j+2]; normals[i+1]=affected[j+3]; normals[i+2]=affected[j+4]
-        if (amount) tilt(normals,i,amount*affected[j+6],affected[j+7],affected[j+8],affected[j+9],0,1,0)
-      }
-      // Don't overwrite a full reshape still waiting for its first render.
-      if (!p.updateRanges.length) p.addUpdateRange(first,count)
-      if (!n.updateRanges.length) n.addUpdateRange(first,count)
-      p.needsUpdate=n.needsUpdate=true
-      if (!load) {
-        box.max.y=top
-        g.boundingSphere!.radius=reach
-      }
-    })
-  }
-
   // Only touched skins keep a rest copy. Replaying from there also makes undo
   // identical to unloading the cell, travelling back and regenerating it.
-  reshape(edits: readonly Stroke[], settling?: Settling) {
+  reshape(edits: readonly Stroke[]) {
     const g = this.mesh.geometry
     const p=g.getAttribute('position') as BufferAttribute, n=g.getAttribute('normal') as BufferAttribute
-    let affected: number[] | undefined
     const vertices = p.array as Float32Array, normals=n.array as Float32Array
     if (this.rest) {
       vertices.set(this.rest)
       normals.set(this.normals!)
     }
     let deformed = false
+    const bed=this.kind==='bed'
     for (const edit of edits) {
-      if (edit.kind==='pour' || (edit.kind==='melt' && !deformed)) continue
-      if (!deformed) {
+      const digs=edit.trough===true
+      if (edit.kind==='pour' || (digs && !bed) || (edit.trough===false && bed)) continue
+      if (edit.kind==='melt' && !digs && !deformed) continue
+      if (digs) {
+        const {left,right,back,front}=bounds(edit)
+        if (!overlaps(this.footprint,left,right,back,front)) continue
+      } else if (!deformed) {
         const [x,y,z]=edit.points[0], r=edit.radius
         if (!overlaps(this.footprint,x-r,x+r,z-r,z+r)) continue
         if (!this.rest && (y-r>g.boundingBox!.max.y || y+r<g.boundingBox!.min.y)) continue
       }
       this.rest ??= vertices.slice()
       this.normals ??= normals.slice()
-      if (settling && edit===edits[edits.length-1]) affected=[]
-      deformed = bend(vertices,this.rest,normals,this.normals,this.x,this.z,edit,this.kind==='bed',this.laterPlots,affected) || deformed
+      if (digs) {
+        deformed = channel(vertices,normals,this.x,this.z,edit,this.laterPlots) || deformed
+        continue
+      }
+      deformed = bend(vertices,this.rest,normals,this.normals,this.x,this.z,edit,bed,this.laterPlots) || deformed
     }
     if (!this.rest) return
     p.clearUpdateRanges(); n.clearUpdateRanges()
-    if (affected?.length) {
-      p.addUpdateRange(0,vertices.length)
-      n.addUpdateRange(0,normals.length)
-    }
     p.needsUpdate = n.needsUpdate = true
     if (!deformed) this.rest = this.normals = undefined
     g.computeBoundingBox()
     g.computeBoundingSphere()
     g.boundingSphere!.radius += 1.8
-    if (settling && affected) this.relax(affected,settling)
   }
 }

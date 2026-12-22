@@ -69,6 +69,44 @@ async function card(page, response, base) {
   assert.deepEqual(image, [tags['og:image:type'], +tags['og:image:width'], +tags['og:image:height']])
 }
 
+// Resolve and hit-test the *current* button in a single browser task. On
+// slow devices a timed caption can end between locator resolution and a read.
+function aim(page, selector) {
+  return page.evaluate(selector => {
+    const target = document.querySelector(selector)
+    if (!target) throw Error(`No ${selector}`)
+    const {left, top, width, height} = target.getBoundingClientRect()
+    const x = left + width / 2, y = top + height / 2
+    const hit = document.elementFromPoint(x, y)
+    if (!width || !height || target.disabled || target.closest('[inert]') || !target.contains(hit)) {
+      throw Error(`${target.id} at ${x},${y} (${width}×${height}) hits ${hit?.id || hit?.tagName} in ${innerWidth}×${innerHeight}`)
+    }
+    return {x, y}
+  }, selector)
+}
+
+async function stalledIntro(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 360, height: 600 }, isMobile: true, hasTouch: true })
+  try {
+    await page.clock.install()
+    await page.goto(base + '?seed=48216')
+    await page.locator('#enter:enabled').waitFor()
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+    const start = await aim(page, '#enter')
+    await page.touchscreen.tap(start.x, start.y)
+    const skip = await aim(page, '#skip')
+    const first = await page.textContent('#line')
+    await page.clock.fastForward(22000)
+    assert.equal(await page.textContent('#line'), first, 'A late first frame skipped the opening line')
+    assert.deepEqual(await aim(page, '#skip'), skip)
+    await page.touchscreen.tap(skip.x, skip.y)
+    assert(await page.locator('#welcome').isHidden(), 'Missed Skip after a late first frame')
+    console.log('touch: delayed first frame kept the opening line and Skip')
+  } finally {
+    await page.close()
+  }
+}
+
 async function play(browser, base, touch) {
   const mode = touch ? 'touch' : 'desktop'
   const viewport = touch ? { width: 390, height: 844 } : { width: 1280, height: 720 }
@@ -110,16 +148,6 @@ async function play(browser, base, touch) {
   })
   const see = selector => page.locator(selector).waitFor({ state: 'visible' })
   const choose = selector => touch ? page.locator(selector).tap() : page.locator(selector).click()
-  // A CPU renderer can take several seconds per frame. Use a single hit test
-  // for the timed intro instead of waiting through multiple composited frames.
-  const aim = button => page.locator(`${button}:visible:enabled`).evaluate(target => {
-    const rect = target.getBoundingClientRect()
-    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
-    if (target.closest('[inert]') || !target.contains(document.elementFromPoint(x, y))) {
-      throw Error(`${target.id} is not reachable`)
-    }
-    return { x, y }
-  })
   const press = ({ x, y }) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
   const shot = async name => {
     if (proof) await page.screenshot({ path: join(proof, `${mode}-${name}.jpg`), quality: 90 })
@@ -142,13 +170,17 @@ async function play(browser, base, touch) {
       }, { once: true })
       return state
     })
-    await press(await aim('#enter'))
-    const skip = await aim(intro)
+    await press(await aim(page, '#enter'))
+    if (!touch && await page.locator('#mouse-look').isVisible()) {
+      await page.keyboard.press('Tab')
+      await page.waitForFunction(() => !document.pointerLockElement && !document.querySelector('#bay').classList.contains('captured'))
+    }
+    const skip = await aim(page, intro)
     if (!software) {
       // Keep the pointer in place through the first change of caption.
       const first = await page.textContent('#line')
       await page.waitForFunction(line => document.querySelector('#line').textContent !== line, first)
-      assert.deepEqual(await aim(intro), skip, `${mode}: Skip moved with the caption`)
+      assert.deepEqual(await aim(page, intro), skip, `${mode}: Skip moved with the caption`)
     }
     await press(skip)
     await page.locator('#game.playing #welcome[hidden]').waitFor({ state: 'attached' })
@@ -156,16 +188,7 @@ async function play(browser, base, touch) {
     await result.dispose()
     await see('#garden')
     const started = audio && await audioTime()
-    // Sample immediately after a live WebGL draw, before compositing clears its buffer.
-    const colours = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
-      const canvas = document.createElement('canvas')
-      canvas.width = 32
-      canvas.height = 16
-      const ctx = canvas.getContext('2d')
-      ctx.drawImage(document.querySelector('#bay'), 0, 0, 32, 16)
-      resolve(new Set(new Uint32Array(ctx.getImageData(0, 0, 32, 16).data.buffer)).size)
-    })))
-    assert(colours > 64, `${mode}: empty playfield`)
+    await livePicture(page, mode)
     await shot('play')
     if (audio) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -176,8 +199,24 @@ async function play(browser, base, touch) {
       await choose('#garden')
       await choose('#ground-here:enabled')
       await see('#garden[title*="0 of 8"]')
-      await choose('#pluck')
+      await choose('#pluck[data-action="find"]')
+      await see('#compass')
+      await page.keyboard.down('w')
+      await see('#pluck[data-action="wake"]')
+      await page.keyboard.up('w')
+      await choose('#pluck[data-action="wake"]')
+      await see('#channel-start')
+      await shot('channel')
+      await guideStream(page)
+      await see('#pluck[data-action="take"]')
+      await shot('awake')
+      await choose('#pluck[data-action="take"]')
+      await see('#hand')
+      await choose('#garden')
+      await see('#game:not(.travelling) #plant:enabled')
       await choose('#plant:enabled')
+      await see('#nectar-count')
+      assert.equal(await page.textContent('#nectar-count'),'1')
       await see('#garden[title*="1 of 8"]')
       const garden = await page.getAttribute('#garden', 'title')
       assert.match(garden, /[1-9]\d* pts/)
@@ -186,8 +225,7 @@ async function play(browser, base, touch) {
       await page.locator('#garden-note').filter({ hasText: /nectar/i }).waitFor()
       await page.setViewportSize({ width: 844, height: 390 })
       await choose('#shape')
-      await choose('[data-tool="pull"]')
-      await see('#studio[data-mode="pull"]')
+      await see('#studio #width')
       await shot('landscape')
       await choose('#finish')
       await choose('#pause')
@@ -198,6 +236,18 @@ async function play(browser, base, touch) {
       await choose('#enter')
       await see('#garden[title*="1 of 8"]')
       assert.equal(await page.getAttribute('#garden', 'title'), garden, 'Garden score changed on reload')
+      assert.equal(await page.textContent('#nectar-count'),'1', 'The first nectar did not survive reload')
+      await choose('#pause')
+      await choose('#explore')
+      await shot('explore')
+      await choose('#made summary')
+      await page.locator('#creations button').filter({hasText:'Garden 1'}).waitFor()
+      await page.locator('#creations button').filter({hasText:'Channel 1'}).waitFor()
+      await choose('#made summary')
+      await choose('#places [data-tone="cove"]')
+      await see('#compass')
+      assert.match(await page.textContent('#toward'), /Blossom Cove/)
+      assert.equal(await page.getAttribute('#garden', 'title'), garden, 'Choosing a place lost the garden')
     } else {
       await page.keyboard.press('m')
       await see('#tools .sound[aria-pressed="false"]')
@@ -219,38 +269,51 @@ async function play(browser, base, touch) {
       assert(Math.hypot(end.x - start.x, end.z - start.z) > 0, 'Walk did not move the player')
       await choose('#enter')
       await choose('#shape')
-      await choose('[data-tool="pour"]')
-      // Touch browsers can keep hover active until the next tap.
-      const pour = page.locator('[data-tool="pour"][aria-pressed="true"]')
-      const highlight = () => pour.evaluate(el => getComputedStyle(el).backgroundColor)
-      const hovered = await highlight()
       const { width, height } = page.viewportSize()
-      await page.mouse.move(width * .6, height * .49)
-      assert.equal(await highlight(), hovered, 'Hover obscures the selected brush')
+      await page.keyboard.press('2')
+      await page.mouse.move(width * .66, height * .70)
       await page.mouse.down()
-      await page.mouse.move(width * .76, height * .29, { steps: 4 })
+      await page.mouse.move(width * .78, height * .58, { steps: 5 })
       await page.mouse.up()
       await choose('#undo:enabled')
       await see('#undo:disabled')
       await choose('#redo:enabled')
       await see('#undo:enabled')
-      await shot('pour')
+      await shot('dig')
       await choose('#finish')
       await page.keyboard.press('Escape')
-      await choose('[data-pane="worlds"]')
+      const here = await position()
+      await choose('#explore')
+      await shot('explore')
+      await choose('#made summary')
+      await see('#creations button')
+      assert.match(await page.textContent('#creations'), /Channel/)
+      await choose('#made summary')
+      await choose('#places [data-tone="wood"]')
+      await see('#compass')
+      assert.match(await page.textContent('#toward'), /Honeywood/)
+      await shot('bearing')
+      await choose('#compass')
+      await page.keyboard.press('Escape')
+      const facing = await position()
+      assert(Math.hypot(facing.x - here.x, facing.z - here.z) < .02, 'Choosing a direction teleported the walker')
+      assert.equal(page.url(), base, 'Walking to a biome started another save')
+      await choose('#explore')
+      await choose('#walks summary')
       await page.fill('#seed-input', '4294967296')
       await page.press('#seed-input', 'Enter')
       await see('#seed-input[aria-invalid="true"]')
       assert.match(await page.textContent('#seed-note'), /4294967295/)
-      await Promise.all([page.waitForURL(base + '?seed=76319'), choose('#worlds [data-seed="76319"]')])
+      await page.fill('#seed-input', '76319')
+      await Promise.all([page.waitForURL(base + '?seed=76319'), page.press('#seed-input', 'Enter')])
       await ready('Rainbell Wood')
       await choose('#enter')
-      await choose('#shape')
+      await page.keyboard.press('b')
       await see('#undo:disabled')
       await page.goto(base)
       await ready('Blossom Cove')
       await choose('#enter')
-      await choose('#shape')
+      await page.keyboard.press('b')
       await see('#undo:enabled')
     }
     assert.deepEqual([...missing], [], `${mode}: assets not loaded`)
@@ -260,6 +323,109 @@ async function play(browser, base, touch) {
     if (failures.length) console.error(failures)
     await shot('failure')
     throw error
+  } finally {
+    await page.close()
+  }
+}
+
+// The game projects these two markers over the real terrain. On Chrome
+// drag with a finger, including an interrupted drag before the real one.
+async function guideStream(page) {
+  const [a,b]=await page.evaluate(()=>['channel-start','channel-end'].map(id=>{
+    const rect=document.getElementById(id).getBoundingClientRect()
+    const x=rect.left+rect.width/2, y=rect.top+rect.height/2
+    if (document.elementFromPoint(x,y)?.id!=='bay') throw Error(id+' is not reachable')
+    return {x,y}
+  }))
+  if (engine!==chromium) {
+    await page.mouse.move(a.x,a.y)
+    await page.mouse.down()
+    await page.mouse.move(b.x,b.y,{steps:14})
+    await page.mouse.up()
+    return
+  }
+  const input=await page.context().newCDPSession(page)
+  const touch=(type,p)=>input.send('Input.dispatchTouchEvent',{type,touchPoints:p?[p]:[]})
+  await touch('touchStart',a)
+  await touch('touchMove',b)
+  await touch('touchCancel')
+  assert(await page.locator('#undo').isDisabled(),'An interrupted swipe was committed')
+  await touch('touchStart',a)
+  for (let i=1;i<=14;i++) await touch('touchMove',{x:a.x+(b.x-a.x)*i/14,y:a.y+(b.y-a.y)*i/14})
+  await touch('touchEnd')
+  await input.detach()
+}
+
+// Sample immediately after a live draw, before compositing clears the buffer.
+async function livePicture(page, mode) {
+  const colours = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 32
+    canvas.height = 16
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(document.querySelector('#bay'), 0, 0, 32, 16)
+    resolve(new Set(new Uint32Array(ctx.getImageData(0, 0, 32, 16).data.buffer)).size)
+  })))
+  assert(colours > 64, `${mode}: empty playfield`)
+}
+
+async function recover(page) {
+  const context = await page.evaluateHandle(() => document.querySelector('#bay').getContext('webgl2').getExtension('WEBGL_lose_context'))
+  await context.evaluate(ext => ext.loseContext())
+  await page.locator('#error').waitFor()
+  await page.setViewportSize({ width: 898, height: 612 })
+  await context.evaluate(ext => ext.restoreContext())
+  await page.locator('#error').waitFor({ state: 'hidden' })
+  await page.locator('#enter:enabled').click()
+  await livePicture(page, 'Restored graphics')
+  await context.dispose()
+}
+
+// Stand where a stream passes the first sleeping bloom and dig one channel to
+// its roots. The world has to answer, and to be found that way on return.
+async function feed(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
+  const failures = [], savePrefix = 'liquid-bloom.1.183917.'
+  page.on('pageerror', error => failures.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') failures.push(message.text()) })
+  await page.addInitScript(([key, visit]) => localStorage.setItem(key, visit), [savePrefix + 'visit', JSON.stringify({
+    x: .329, y: 0, z: -9.558, yaw: -.1419, pitch: -.3, facing: -.1419,
+  })])
+  const enter = async () => {
+    await page.locator('#enter:enabled').click()
+    await page.keyboard.press('k')
+    await page.locator('#shape').waitFor()
+  }
+  try {
+    await page.goto(base)
+    await enter()
+    await page.locator('#pluck:not([data-action="pick"])').waitFor()
+    await page.keyboard.press('b')
+    await page.locator('#studio #width').waitFor()
+    await page.waitForFunction(() => !document.pointerLockElement)
+    // Use the settled Dig view. Dropping a stroke during a camera
+    // transition would aim somewhere different at each frame rate.
+    await page.mouse.move(765, 247)
+    await page.mouse.down()
+    await page.mouse.move(644, 248, { steps: 12 })
+    await page.mouse.move(543, 239, { steps: 12 })
+    await page.mouse.up()
+    await page.locator('#finish').click()
+    await page.locator('#line').filter({hasText:'Echo Orchid'}).waitFor()
+    const saved = await page.evaluate(key => localStorage.getItem(key), savePrefix + 'waters')
+    assert(JSON.parse(saved)['0,0'].grown.r > 0)
+    if (proof) await page.screenshot({ path: join(proof, 'desktop-bloom.jpg'), quality: 90 })
+    if (engine === chromium) {
+      await recover(page)
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), savePrefix + 'waters'), saved, 'Graphics recovery lost the bloom')
+      console.log('bloom: resumed with the same discovery after losing WebGL and resizing the window')
+    }
+    await page.reload()
+    await enter()
+    await page.waitForTimeout(2000)
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), savePrefix + 'waters'), saved, 'A reload counted as a new discovery')
+    assert.deepEqual(failures, [], 'bloom: browser errors')
+    console.log('bloom: one channel wakes it, and it is still awake after reloading')
   } finally {
     await page.close()
   }
@@ -276,8 +442,11 @@ try {
   const browser = await engine.launch(engine === chromium ? { channel, executablePath, args } : { executablePath })
   try {
     console.log(`${process.platform} ${process.arch}: ${channel} ${browser.version()}`)
-    await play(browser, base, false)
     await play(browser, base, true)
+    await play(browser, base, false)
+    if (!software && engine === chromium) await stalledIntro(browser, base)
+    // Ten seconds of growth are thousands of frames for a CPU renderer.
+    if (!software) await feed(browser, base)
   } finally {
     await browser.close()
   }

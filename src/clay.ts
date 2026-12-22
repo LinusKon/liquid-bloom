@@ -7,11 +7,11 @@ const RATE = 8 // samples per metre, anchored to the world, including Y
 const SIZE = BLOCK * RATE, WIDTH = SIZE + 2
 const BAND = 4, BLEND = 1.5 // voxels; leave at least a cell diagonal beyond the blend
 const RECIPES = 8 // saved pour rows; the upper octave belongs to the landscape
-type Path = Pick<Stroke,'points'|'radii'> & { rest?: Point[] }
+export type Path = Pick<Stroke,'points'|'radii'> & { rest?: Point[] }
 
 // Move both the material and the cuts made in it. Subdivide *before* pulling,
 // including where a grab hits the middle of a long straight segment.
-function bend(source: Path, radius: number, pull: Stroke): Path {
+export function bend(source: Path, radius: number, pull: Stroke): Path {
   const {points:path, radii, rest=path}=source
   const [x, y, z] = pull.points[0], to = pull.points[pull.points.length - 1]
   const r = pull.radius + radius * .75
@@ -205,6 +205,14 @@ function sweep(rows: Map<number, Row>, touched: Row[], cx: number, cz: number, a
   }
 }
 
+// Base the grip on the recorded stroke, not on the result of earlier bends:
+// a distant pull may have been culled in the neighbouring block.
+export function widest({radius,radii}: Stroke) {
+  let size=radius
+  if (radii) for (const r of radii) size=max(size,r)
+  return size
+}
+
 export function clay(cx: number, cz: number, strokes: readonly Stroke[]): BufferGeometry | null {
   const rows = new Map<number, Row>(), touched: Row[] = []
   const pulls = strokes.filter(s => s.kind === 'pull')
@@ -215,11 +223,8 @@ export function clay(cx: number, cz: number, strokes: readonly Stroke[]): Buffer
     if (!pour && !rows.size) continue
     let path: Path = stroke
     if (next<pulls.length) {
-      // Base the grip on the recorded stroke, not on the result of earlier
-      // bends: a distant pull may have been culled in the neighbouring block.
-      let widest=stroke.radius
-      if (stroke.radii) for (const size of stroke.radii) widest=max(widest,size)
-      for (let i=next; i<pulls.length; i++) path=bend(path,widest,pulls[i])
+      const size=widest(stroke)
+      for (let i=next; i<pulls.length; i++) path=bend(path,size,pulls[i])
     }
     const {points,radii,rest=points}=path
     for (let i = points.length === 1 ? 0 : 1; i < points.length; i++) {

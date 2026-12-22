@@ -1,22 +1,16 @@
 import { Vector3 } from 'three'
 import { CAPACITY, rarities, species, type Collection } from './collection'
-import { coastStart, isHaven } from './space'
 import { animalKinds, MAX_FRIENDS, type Wildlife } from './wildlife'
 import type { Walk } from './walk'
 
 const element = (id: string) => document.getElementById(id)!
 
-// The field guide belongs to the current world. An ordinary seed has the
-// same rare varieties as the named coastal landings, but no fixed stair.
 const rareHabitat=[
   'Under the trees','Along the shore','Open slopes','Deep in the woods','High ridges',
-  'High ground','Forest clearings','Low banks','High ground','Forest clearings','Low banks',
-  'Woodland paths','Low banks','Open high ground',
-]
-const coastHabitat=[
-  'Path to Crystal Cove','Path to Ribbon Falls','Path to Amber Reef',
+  'Crystal Cove · shore','Ribbon Falls · shore','Amber Reef · shore',
   'Crystal Cove · right steps','Ribbon Falls · left ramp','Amber Reef · left shelves',
   'Rainbell Wood · above','Pearl Terraces · above','Lantern Vale · above',
+  'Wake a tulip · nectar','Wake a prism · nectar','Wake a wind bloom · nectar',
 ]
 
 function tint(node: HTMLElement, kind: number) {
@@ -46,9 +40,7 @@ export class Fieldbook {
   private readonly screen = new Vector3()
   private readonly blooms: {at:Vector3; born:number; node:HTMLElement}[] = []
 
-  constructor(seed: number) {
-    const coast=coastStart(seed)
-    const havens=isHaven(coast)
+  constructor() {
     const list = element('kinds')
     const order = Array.from(species.keys()).sort((a,b)=>species[a].tier-species[b].tier || species[a].points-species[b].points)
     for (const i of order) {
@@ -61,8 +53,7 @@ export class Fieldbook {
       name.textContent = plant.name
       if (plant.tier>=2) {
         const hint=document.createElement('b')
-        const onPath=coast && i>=16 && (i<22 || havens)
-        hint.textContent=i===5 ? 'Above the roots' : onPath ? coastHabitat[i-16] : rareHabitat[i-11]
+        hint.textContent=i===5 ? 'Above the roots' : rareHabitat[i-11]
         name.append(hint)
       }
       rarity.textContent = rarities[plant.tier]
@@ -73,8 +64,8 @@ export class Fieldbook {
     }
   }
 
-  collection({points,discoveries,trail}: Collection) {
-    element('garden-tally').textContent = `${points} pts · ${discoveries.size} of ${species.length} kinds`
+  collection({points,discoveries,trail}: Collection, awakened: number) {
+    element('garden-tally').textContent = `${points} pts · ${discoveries.size} of ${species.length} kinds · ${awakened} awakened`
     for (const [i,row] of this.entries.entries()) {
       const {name,tier,points} = species[i]
       row.classList.toggle('missing', !discoveries.has(i))
@@ -105,8 +96,8 @@ export class Fieldbook {
       return row
     })
     list.replaceChildren(...rows)
-    element('garden-hint').textContent=canExpand ? 'Start another garden to earn more nectar. Each garden gives one drop.'
-      : `Fill all ${CAPACITY} spots in Garden ${plots.length} to collect nectar and start another garden.`
+    element('garden-hint').textContent='Plant the little flower from each bloom you wake for a drop of nectar. ' +
+      (canExpand ? 'You can start a new garden.' : `Fill Garden ${plots.length} for another drop and room for a new garden.`)
     element('garden-register').scrollTop=0
   }
 
@@ -119,7 +110,7 @@ export class Fieldbook {
     element('friends-note').textContent=friends.length===MAX_FRIENDS ? 'Say goodbye to make room. Old friends can rejoin for free.'
       : friends.length ? `${friends.length} of ${MAX_FRIENDS} walking with you. Tap a name for a closer look.`
         : 'Share nectar with a wild animal to walk together.'
-    element('nectar-note').textContent=nectar ? `You have ${this.stock.title}.` : `Fill a garden with ${CAPACITY} flowers for one drop of nectar.`
+    element('nectar-note').textContent=nectar ? `You have ${this.stock.title}.` : 'Wake a pale bloom and plant its little flower in your garden for a drop of nectar.'
   }
 
   friends({friends}: Wildlife) {

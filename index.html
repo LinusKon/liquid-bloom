@@ -6,11 +6,11 @@
     <meta name="theme-color" content="#161329" />
     <meta name="color-scheme" content="dark" />
     <title>Liquid Bloom · A walk through living paint</title>
-    <meta name="description" content="Flower out of reach? Pull the ground up. Explore an endless world of liquid paint, grow a garden and make a few very round friends. Play free in your browser." />
+    <meta name="description" content="Guide streams of paint to sleeping blooms. Bring their little flowers home, grow a garden and make a few very round friends. Play free in your browser." />
     <link rel="canonical" href="https://linuskon.github.io/liquid-bloom/" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Liquid Bloom · A walk through living paint" />
-    <meta property="og:description" content="Flower out of reach? Pull the ground up. Explore an endless world of liquid paint, grow a garden and make a few very round friends. Play free in your browser." />
+    <meta property="og:description" content="Guide streams of paint to sleeping blooms. Bring their little flowers home, grow a garden and make a few very round friends. Play free in your browser." />
     <meta property="og:url" content="https://linuskon.github.io/liquid-bloom/" />
     <meta property="og:image" content="https://linuskon.github.io/liquid-bloom/cover.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
@@ -19,7 +19,7 @@
     <meta property="og:image:alt" content="A little black and white paint drop meets a round pink hare under the glowing flowers of Rainbell Wood." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Liquid Bloom · A walk through living paint" />
-    <meta name="twitter:description" content="Flower out of reach? Pull the ground up. Explore an endless world of liquid paint, grow a garden and make a few very round friends. Play free in your browser." />
+    <meta name="twitter:description" content="Guide streams of paint to sleeping blooms. Bring their little flowers home, grow a garden and make a few very round friends. Play free in your browser." />
     <meta name="twitter:image" content="https://linuskon.github.io/liquid-bloom/cover.jpg" />
     <meta name="twitter:image:alt" content="A little black and white paint drop meets a round pink hare under the glowing flowers of Rainbell Wood." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -27,7 +27,7 @@
   </head>
   <body>
     <main id="game" class="loading">
-      <canvas id="bay" aria-label="Walk with WASD. Hold Shift to sprint, Z to slide during a sprint, Space to jump. Drag to look, hold the pointer or E to stir. Press B to shape the world." tabindex="-1"></canvas>
+      <canvas id="bay" aria-label="Walk with WASD. Hold Shift to sprint, Z to slide during a sprint, Space to jump. Move the mouse to look, Tab to free the cursor, hold the pointer or E to stir. Press F to find a sleeping bloom and guide the stream. Press B to dig a channel." tabindex="-1"></canvas>
       <div id="stick" hidden><span></span></div>
       <button id="jump" type="button" class="glass">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M3 18q9 5 18 0M5 15l-2-2m16 2 2-2"/></svg>
@@ -35,7 +35,7 @@
       </button>
       <button id="slide" type="button" class="glass" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h17M3 14h4m-2-4h2m3 4 5-4 6 5m-11-1 2-7-5-1"/><circle cx="15" cy="5" r="2"/></svg>
-        Slide
+        <span>Slide</span>
       </button>
 
       <div id="menu">
@@ -48,7 +48,6 @@
               <circle r="2.4"/>
             </svg>
             <span id="world-name">Blossom Cove</span>
-            <span class="no">No.&#8202;<span id="world-seed">183917</span></span>
           </p>
           <button class="glass sound" aria-label="Sound" aria-pressed="true" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#speaker"/></svg></button>
         </header>
@@ -219,9 +218,9 @@
               <span>Start</span>
               <svg viewBox="0 0 26 20" aria-hidden="true"><path d="M2 10h21m-8-8 8 8-8 8"/></svg>
             </button>
-            <button id="menu-garden" class="glass" type="button">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#seedmark"/></svg>
-              <span>Start a garden</span>
+            <button id="explore" class="glass" type="button" data-pane="worlds" aria-controls="pane-worlds" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m17 7-3 7-7 3 3-7Z"/><path d="m10 10 4 4 3-7Z" fill="currentColor"/></svg>
+              <span>Explore</span>
             </button>
           </div>
           <button id="cove" class="glass pill" type="button" hidden>
@@ -229,7 +228,7 @@
             <span>Return to the cove</span>
           </button>
           <div class="tabs">
-            <button type="button" data-pane="worlds" aria-controls="pane-worlds" aria-expanded="false">Worlds</button>
+            <button id="menu-garden" type="button"><span>Garden</span></button>
             <button type="button" data-pane="controls" aria-controls="pane-controls" aria-expanded="false">Controls</button>
             <button type="button" data-pane="settings" aria-controls="pane-settings" aria-expanded="false">Settings</button>
           </div>
@@ -238,28 +237,39 @@
         <div class="panes">
           <section class="pane" id="pane-worlds" aria-labelledby="worlds-title" hidden>
             <header>
-              <h2 id="worlds-title" tabindex="-1">Worlds</h2>
-              <button class="close" type="button" aria-label="Close worlds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+              <h2 id="worlds-title" tabindex="-1">On foot</h2>
+              <button class="close" type="button" aria-label="Close places"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             </header>
-            <p class="here">You are in <strong id="here-name">Blossom Cove</strong> <span class="no">No.&#8202;<span id="here-seed">183917</span></span></p>
-            <ul class="worlds" id="worlds" aria-label="Destinations"></ul>
-            <button id="surprise" class="surprise" type="button">
-              <span class="swatch" aria-hidden="true"></span>
-              <span class="name">Somewhere new</span>
-              <span class="note">An unknown world, picked by chance</span>
-            </button>
-            <form id="seed-form" class="seed" novalidate>
-              <label for="seed-input">Go to a world number</label>
-              <div class="field">
-                <input id="seed-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="0 – 4294967295" aria-describedby="seed-note" />
-                <button type="submit">Go</button>
+            <p class="here">Walking from <strong id="here-name">Blossom Cove</strong></p>
+            <details id="walks">
+              <summary>World code <span id="here-seed">183917</span> · Saved walks</summary>
+              <p class="note">Each code has its own gardens, friends and shapes. All biomes grow in every world.</p>
+              <p class="note" id="old-walk" hidden>The ground around your earlier landmarks is unchanged. Some biomes may be further away.</p>
+              <button id="surprise" class="surprise" type="button">
+                <span class="swatch" aria-hidden="true"></span>
+                <span class="name">New landscape</span>
+                <span class="note">Start a separate walk with a random code</span>
+              </button>
+              <form id="seed-form" class="seed" novalidate>
+                <label for="seed-input">Open a world code</label>
+                <div class="field">
+                  <input id="seed-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="0 – 4294967295" aria-describedby="seed-note" />
+                  <button type="submit">Go</button>
+                </div>
+                <p id="seed-note" class="note" role="status"></p>
+              </form>
+              <div class="recent" id="recent-block" hidden>
+                <h3>Saved walks</h3>
+                <ul class="recent-list" id="recent"></ul>
               </div>
-              <p id="seed-note" class="note" role="status"></p>
-            </form>
-            <div class="recent" id="recent-block" hidden>
-              <h3>Recently visited</h3>
-              <ul class="recent-list" id="recent"></ul>
-            </div>
+            </details>
+            <details id="made" hidden>
+              <summary>Your places</summary>
+              <ul class="worlds" id="creations" aria-label="Walk to your gardens and shapes"></ul>
+            </details>
+            <button type="button" class="chip" id="stop-guide" hidden>Stop guiding</button>
+            <p class="note bearings">Follow the compass. Tap it to stop.</p>
+            <ul class="worlds" id="places" aria-label="Places within this landscape"></ul>
           </section>
 
           <section class="pane" id="pane-controls" aria-labelledby="controls-title" hidden>
@@ -267,6 +277,8 @@
               <h2 id="controls-title" tabindex="-1">Controls</h2>
               <button class="close" type="button" aria-label="Close controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
             </header>
+            <button id="free" type="button" class="chip">Stuck? Step onto clear ground</button>
+            <p id="free-note" class="note" role="status"></p>
             <fieldset class="seg">
               <legend class="visually-hidden">Show controls for</legend>
               <label><input type="radio" name="input" value="keys" checked />Keyboard &amp; mouse</label>
@@ -276,31 +288,34 @@
               <dl class="bindings">
                 <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
                 <div><dt><kbd class="wide">Shift</kbd></dt><dd>Sprint</dd></div>
-                <div><dt><kbd>Z</kbd></dt><dd>Slide while sprinting</dd></div>
-                <div><dt><kbd class="wide">Space</kbd></dt><dd>Jump</dd></div>
-                <div><dt><i>Drag</i></dt><dd>Look around, scroll to zoom</dd></div>
+                <div><dt><kbd>Z</kbd></dt><dd>Slide while sprinting, or ride a stream from a standstill. Steer sideways, brake or jump to leave it.</dd></div>
+                <div><dt><kbd class="wide">Space</kbd></dt><dd>Jump. Hold it to bounce higher on an open bloom.</dd></div>
+                <div><dt><i>Mouse</i></dt><dd>Look around. Scroll to zoom. Prefer to drag? Turn off Mouse look in Settings.</dd></div>
+                <div><dt><kbd class="wide">Tab</kbd></dt><dd>Free the cursor or return to mouse look</dd></div>
+                <div><dt><kbd>K</kbd></dt><dd>Skip the current line</dd></div>
                 <div><dt><i>Hold</i> <kbd>E</kbd></dt><dd>Stir the paint as you walk</dd></div>
-                <div><dt><i>Hold &amp; drag</i></dt><dd>Wait for a pearl, then carry its colour. Release beside a garden flower to dye its petals.</dd></div>
-                <div><dt><kbd>B</kbd></dt><dd>Shape the world. Choose Pull and drag the paint up to make a hill.</dd></div>
+                <div><dt><i>Hold &amp; drag</i></dt><dd>Wait for a pearl. Drop it on a sleeping bud to open it briefly, or by a garden flower to dye its petals.</dd></div>
+                <div><dt><kbd>B</kbd></dt><dd>Dig a channel or a pond</dd></div>
                 <div><dt><kbd>L</kbd></dt><dd>Listen. The buttons fade and the beat falls away. Press L again to walk.</dd></div>
               </dl>
               <h3>In the wild</h3>
               <dl class="bindings">
                 <div><dt><kbd>G</kbd></dt><dd>Choose a spot, then press again to grow your garden</dd></div>
-                <div><dt><kbd>F</kbd></dt><dd>Pick a nearby plant</dd></div>
+                <div><dt><kbd>F</kbd></dt><dd>Find a sleeping bloom. Near its roots, press F and drag from the drop to the flower. Wake one to start picking. Each bloom you wake gives you one little flower in the colour of its stream.</dd></div>
                 <div><dt><kbd>Q</kbd></dt><dd>Next flower in your hand</dd></div>
-                <div><dt><kbd>R</kbd></dt><dd>Plant on the ring. Each find earns points once in your garden. Fill all eight spots for one drop of nectar per garden.</dd></div>
+                <div><dt><kbd>R</kbd></dt><dd>Plant on the ring. Each find earns points once in your garden. A sleeping bloom’s little flower gives you a drop of nectar. Fill the garden for another drop.</dd></div>
                 <div><dt><kbd>T</kbd></dt><dd>Pet an animal for free. Petting alone won’t make a wild animal follow you.</dd></div>
                 <div><dt><kbd>Y</kbd></dt><dd>Give nectar to a nearby wild animal to invite it along.</dd></div>
-                <div><dt><i>Friends</i></dt><dd>Open Friends for a closer look or to say goodbye. An old friend can rejoin you for free.</dd></div>
+                <div><dt><kbd>C</kbd></dt><dd>Open Friends for a closer look or to say goodbye. An old friend can rejoin you for free.</dd></div>
                 <div><dt><kbd>G</kbd></dt><dd>Return or open your garden book to visit another garden</dd></div>
                 <div><dt><kbd>N</kbd></dt><dd>After eight flowers, choose a new garden site. Press G to plant it.</dd></div>
               </dl>
-              <h3>While shaping</h3>
+              <h3>In the glow</h3>
+              <p class="note">Jump by a Gravity Flower to float or by an Echo Orchid to jump twice. A Glider Lily lets you slide from a standstill. Each gift lasts two minutes. Come back to renew it, or try mixing two gifts. Walk around a Bell Choir to play its lights.</p>
+              <h3>While digging</h3>
               <dl class="bindings">
-                <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Pour, pull, melt</dd></div>
+                <div><dt><i>Drag</i></dt><dd>Dig from a stream. Click in the stream to make a pond and watch for a visitor.</dd></div>
                 <div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Brush size</dd></div>
-                <div><dt><kbd>G</kbd></dt><dd>Follow the ground</dd></div>
                 <div><dt><kbd>Z</kbd> <kbd class="wide">Shift Z</kbd></dt><dd>Undo, redo</dd></div>
                 <div><dt><i>Right-drag</i></dt><dd>Look around</dd></div>
               </dl>
@@ -312,29 +327,30 @@
             <div class="sheet" data-input="touch" hidden>
               <dl class="bindings">
                 <div><dt><i>Left thumb</i></dt><dd>Walk, push further to sprint</dd></div>
-                <div><dt><i>Slide</i></dt><dd>Appears while sprinting</dd></div>
-                <div><dt><i>Jump</i></dt><dd>Button on the right</dd></div>
+                <div><dt><i>Slide / Ride</i></dt><dd>Slide in a sprint. Stand in a stream and tap Ride. Steer, brake or jump to leave it.</dd></div>
+                <div><dt><i>Jump</i></dt><dd>Button on the right. Hold it to bounce higher on an open bloom.</dd></div>
                 <div><dt><i>Drag right</i></dt><dd>Look around, pinch to zoom</dd></div>
                 <div><dt><i>Listen</i></dt><dd>Tap the leaf to rest. Tap anywhere to return.</dd></div>
-                <div><dt><i>Hold still</i></dt><dd>Stir until a pearl rises. Drag it to a garden flower and lift your finger to dye the petals.</dd></div>
+                <div><dt><i>Hold still</i></dt><dd>Stir until a pearl rises. Drag it to a sleeping bud to open it briefly, or to a garden flower to dye its petals.</dd></div>
               </dl>
               <h3>In the wild</h3>
               <dl class="bindings">
                 <div><dt><i>Garden</i></dt><dd>Walk to position the soil. Tap Grow here.</dd></div>
-                <div><dt><i>Pick</i></dt><dd>Take a plant with you</dd></div>
+                <div><dt><i>Wake</i></dt><dd>Tap Find a bloom, then Wake bloom near its roots. Drag from the drop to the flower. Wake one to start picking. Each bloom you wake gives you one little flower in the colour of its stream.</dd></div>
                 <div><dt><i>Bouquet</i></dt><dd>Tap to change flowers</dd></div>
-                <div><dt><i>Plant</i></dt><dd>Plant on the ring. Each find earns points once in your garden. Fill all eight spots for one drop of nectar per garden.</dd></div>
+                <div><dt><i>Plant</i></dt><dd>Plant on the ring. Each find earns points once in your garden. A sleeping bloom’s little flower gives you a drop of nectar. Fill the garden for another drop.</dd></div>
                 <div><dt><i>Pet</i></dt><dd>Pet an animal for free. Petting alone won’t make a wild animal follow you.</dd></div>
                 <div><dt><i>Give nectar</i></dt><dd>Stand by a wild animal and tap to invite it along.</dd></div>
                 <div><dt><i>Friends</i></dt><dd>Tap a name for a closer look or choose Say goodbye. An old friend can rejoin you for free.</dd></div>
                 <div><dt><i>Garden</i></dt><dd>Return or visit another garden from the garden book</dd></div>
                 <div><dt><i>New garden</i></dt><dd>Fill eight spots, then choose another site</dd></div>
               </dl>
-              <h3>While shaping</h3>
+              <h3>In the glow</h3>
+              <p class="note">Jump by a Gravity Flower to float or by an Echo Orchid to jump twice. A Glider Lily lets you slide from a standstill. Each gift lasts two minutes. Come back to renew it, or try mixing two gifts. Walk around a Bell Choir to play its lights.</p>
+              <h3>While digging</h3>
               <dl class="bindings">
-                <div><dt><i>One finger</i></dt><dd>Pour, pull or melt</dd></div>
+                <div><dt><i>Dig</i></dt><dd>Drag to dig a channel. Tap in a stream to make a pond and watch for a visitor.</dd></div>
                 <div><dt><i>Two fingers</i></dt><dd>Look around</dd></div>
-                <div><dt><i>Shape</i></dt><dd>Open the tools at the bottom of the screen</dd></div>
               </dl>
             </div>
           </section>
@@ -352,13 +368,18 @@
               <label class="slider"><span>Voices</span><input type="range" name="voices" min="0" max="100" step="1" /></label>
               <label class="switch">
                 <input type="checkbox" role="switch" name="comments" />
-                <span class="label"><b>Little conversations</b><small>Let Bud and Willow chime in now and then.</small></span>
+                <span class="label"><b>Guidance from Bud &amp; Willow</b><small>Hear tips as you play. Set Voices to zero for subtitles only.</small></span>
                 <span class="toggle" aria-hidden="true"></span>
               </label>
               <button id="replay" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10a8.5 8.5 0 1 1 2 8M3 4v7h7M10 8.5v7l6-3.5Z"/></svg>Play introduction</button>
             </fieldset>
             <fieldset class="group">
               <legend>Camera</legend>
+              <label class="switch mouse-setting">
+                <input type="checkbox" role="switch" name="mouseLook" />
+                <span class="label"><b>Mouse look</b><small>Move to look around. Press Tab to free the cursor. Turn off to drag instead.</small></span>
+                <span class="toggle" aria-hidden="true"></span>
+              </label>
               <label class="switch">
                 <input type="checkbox" role="switch" name="reduced" />
                 <span class="label"><b>Reduce motion</b><small>Steady camera, no movement effects</small></span>
@@ -382,13 +403,13 @@
         <div id="dock">
           <button type="button" id="garden" aria-keyshortcuts="G" aria-controls="garden-page plot-form" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#seedmark"/></svg>
-            <span class="mark">Start a garden</span><kbd>G</kbd>
+            <span class="mark">Garden</span><kbd>G</kbd>
           </button>
-          <button class="milk" id="shape" type="button" title="Shape the world (B)" aria-pressed="false" aria-controls="studio" aria-keyshortcuts="B">
+          <button class="milk" id="shape" type="button" title="Dig a channel (B)" aria-pressed="false" aria-controls="studio" aria-keyshortcuts="B">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c3-1.7 3.8-12 9-12 4 0 2.8 6 5.6 8M4 19c1.4-1 3.1-2.3 4.7-4.2s3.5-1.9 4.6.1 2.9 3.7 6.7 4.1M17.5 2v5M15 4.5h5"/></svg>
-            Shape <kbd>B</kbd>
+            Dig <kbd>B</kbd>
           </button>
-          <button type="button" id="friends" aria-controls="friends-page" aria-expanded="false">
+          <button type="button" id="friends" title="Friends (C)" aria-keyshortcuts="C" aria-controls="friends-page" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#paw"/></svg>
             Friends <span id="friend-count"></span><span id="nectar-count" hidden></span>
           </button>
@@ -453,16 +474,35 @@
         </div>
       </aside>
 
+      <span id="pond-mark" aria-hidden="true" hidden>
+        <svg viewBox="0 0 54 55"><ellipse cx="27" cy="44" rx="24" ry="7"/><ellipse cx="27" cy="44" rx="12" ry="3.5"/>
+          <path fill="currentColor" d="M27 2Q24 10 18 18C7 36 45 36 36 18Q30 10 27 2Z"/></svg>
+      </span>
       <div id="notices">
         <div id="welcome" hidden>
           <span class="wavelet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           <span class="words"><span id="line" role="status" aria-live="polite"></span><small id="invitation" hidden></small></span>
-          <button id="skip" type="button" aria-label="Skip introduction">Skip<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 5 5 5-5 5m7-10 5 5-5 5"/></svg></button>
+          <button id="skip" aria-keyshortcuts="K" type="button" aria-label="Skip introduction">Skip<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 5 5 5-5 5m7-10 5 5-5 5"/></svg></button>
         </div>
         <output id="garden-note" role="status" aria-live="polite" hidden></output>
+        <button type="button" id="compass" title="Put the compass away" aria-label="Put the compass away" hidden>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="15" opacity=".55"/>
+            <g id="needle"><path d="M16 3 12 18 16 16 20 18Z" fill="currentColor"/><path d="m12 18 4 10 4-10"/></g>
+          </svg>
+          <span id="toward"></span><span id="distance"></span>
+        </button>
+        <output id="arrival" role="status" hidden></output>
+        <button type="button" id="step-free" aria-keyshortcuts="U" hidden>Stuck? Step free <kbd>U</kbd></button>
       </div>
 
+      <div id="gifts" aria-label="Flower gifts">
+        <svg id="power-air" role="img" aria-label="Float" viewBox="0 0 36 36" hidden><circle cx="18" cy="18" r="16" pathLength="120"/><path d="M9 27 22 13 M12 24Q9 11 27 8Q25 23 17 23L19 20Z"/></svg>
+        <svg id="power-echo" role="img" aria-label="Double jump" viewBox="0 0 36 36" hidden><circle cx="18" cy="18" r="16" pathLength="120"/><path d="m10 23 8-7 8 7 M10 17l8-7 8 7"/></svg>
+        <svg id="power-glide" role="img" aria-label="Glide" viewBox="0 0 36 36" hidden><circle cx="18" cy="18" r="16" pathLength="120"/><path d="M12 21 22 9l1 12Z M8 24q4 3 9 1t11 0"/></svg>
+      </div>
       <div id="tools" hidden>
+        <button class="glass" id="mouse-look" type="button" title="Switch mouse control (Tab)" aria-keyshortcuts="Tab" hidden>Tab · Cursor</button>
         <button class="glass" id="listen" type="button" title="Listen to the landscape (L)" aria-keyshortcuts="L" aria-label="Listen to the landscape">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20q2-6 11-11M6 16C2 4 16 7 20 3c1 9-3 18-12 14M10 20q6 2 10-4"/></svg>
           <span>Listen</span>
@@ -473,28 +513,19 @@
       <button id="still" type="button" hidden aria-label="Return to your walk">
         <span>Tap anywhere or press L to return</span>
       </button>
-      <section id="studio" aria-label="Shape the world" hidden>
+      <div id="channel-marks" aria-hidden="true" hidden>
+        <svg id="channel-start" viewBox="0 0 32 32"><path d="M16 4c-2 4-8 11-8 16a8 8 0 0 0 16 0c0-5-6-12-8-16Z"/><path d="M11 20q0 3 3 4" fill="none" stroke="#198597" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg id="channel-end" viewBox="0 0 32 32"><path d="M13 12 C5 1 26 1 19 12 C28 2 34 21 21 18 C34 22 15 35 16 21 C17 35 -2 22 11 18 C-2 22 4 2 13 12Z"/><circle cx="16" cy="16" r="3.25" fill="#ee9e3a"/></svg>
+      </div>
+      <section id="studio" aria-label="Dig a channel" hidden>
         <div id="hint" role="status"></div>
-        <div class="palette" aria-label="Paint">
-          <button data-pigment="4" title="Lagoon" aria-label="Lagoon"></button>
-          <button data-pigment="2" title="Hibiscus" aria-label="Hibiscus"></button>
-          <button data-pigment="5" title="Nectar" aria-label="Nectar"></button>
-          <button data-pigment="3" title="Jade" aria-label="Jade"></button>
-          <button data-pigment="6" title="Opal" aria-label="Opal"></button>
-          <button id="flat" type="button" title="Follow the ground (G)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m3 15 5-6h8l5 6-5 4H8zM8 14c5-1 3 2 8 0"/></svg>Ground</button>
-        </div>
         <div class="rack">
-          <div class="actions">
-            <button data-tool="pour" title="Pour (1)"><svg viewBox="0 0 24 24"><path d="M12 2C9 7 5 11 5 15a7 7 0 1 0 14 0C19 11 15 7 12 2ZM9 15q0 2 2 3"/></svg>Pour</button>
-            <button data-tool="pull" title="Pull (2)"><svg viewBox="0 0 24 24"><path d="M2 19c7 0 5-8 10-8s3 8 10 8M12 10V2m-4 4 4-4 4 4"/></svg>Pull</button>
-            <button data-tool="melt" title="Melt (3)"><svg viewBox="0 0 24 24"><path d="M2 11c5-1 6 4 10 4s5-5 10-4M12 11V2m-4 5 4 4 4-4M6 20h12"/></svg>Melt</button>
-          </div>
-          <label class="range"><span></span><input id="width" type="range" min="0" max="100" value="38" aria-label="Brush size" /><span></span></label>
+          <label class="range"><span></span><input id="width" type="range" min="0" max="100" value="18" aria-label="Brush size" /><span></span></label>
           <div class="history">
             <button id="undo" aria-label="Undo" title="Undo (Z)"><svg viewBox="0 0 24 24"><path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-3"/></svg></button>
             <button id="redo" aria-label="Redo" title="Redo (Shift Z)"><svg viewBox="0 0 24 24"><path d="m16 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12h3"/></svg></button>
           </div>
-          <button id="finish" title="Back to walking (B)" aria-label="Finish shaping"><svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg></button>
+          <button id="finish" title="Back to walking (B)" aria-label="Finish digging"><svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg></button>
         </div>
       </section>
       <p id="storage" role="status" hidden>Local storage is unavailable. Changes will last only for this visit.</p>

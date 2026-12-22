@@ -157,10 +157,10 @@ void unfurl(inout vec3 p, inout vec3 n, float age) {
         p.y=p.y*(.41+.59*leaf)+.29*tip*leaf*(1.-leaf);
     } else if (kind==3.) {
         fiddlehead(p,n,age);
-    } else if (kind>=22.) {
+    } else if (kind>=22. && kind<=24.) {
         if (organ>=2. && organ<=4.) havenBloom(p,n,age);
         if (age>=1.) return;
-    } else if (kind>=16. && organ>=2. && organ<=4. && (organ!=4. || kind==17. || kind==18. || kind==21.)) {
+    } else if (kind>=16. && kind<=21. && organ>=2. && organ<=4. && (organ!=4. || kind==17. || kind==18. || kind==21.)) {
         coastalBloom(p,n,age);
     } else if (organ==2.) {
         vec3 limb=p-aJoint.xyz;
@@ -222,7 +222,7 @@ void main() {
     mat2 turn=mat2(aGene.x,-aGene.y,aGene.y,aGene.x);
     vec3 p=position;
     vec3 n=normal;
-    bool haven=ink.w>=22. && ink.x>=2. && ink.x<=4. && uResMotion>0.;
+    bool haven=ink.w>=22. && ink.w<=24. && ink.x>=2. && ink.x<=4. && uResMotion>0.;
     if (aBud.w<1. || (ink.w==3. && aBend.w>.001) || haven) unfurl(p,n,aBud.w);
     float phase=6.2831853*aGene.w;
     float lift=1.+.068*aBend.z+.07*(aGene.w-.5);
@@ -234,7 +234,7 @@ void main() {
 
     // Only free petal edges flutter. The stem, calyx and base of every
     // blade follow one continuous shear, including its inverse-transpose.
-    if (ink.x==1. || (ink.x==2. && ink.w<22.) || ink.x==4.25) {
+    if (ink.x==1. || (ink.x==2. && (ink.w<22. || ink.w>=25.)) || ink.x==4.25) {
         float tip=ink.x==4.25 ? ink.z : uv.x;
         float open=tip*tip;
         // Counter-rotate the loose end against the moving crown. A pinned

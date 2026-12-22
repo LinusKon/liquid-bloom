@@ -7,10 +7,10 @@ import { FALL_Z, pendants } from './flower'
 import type { Walk } from './walk'
 
 const up = new Vector3(0,1,0)
-const inks = [0x25eeff, 0xea39ff, 0xff6771, 0xffb12b, 0x8585ca, 0xdba889].map(c => new Color(c))
-const slots = 8, beads = 17, strands = 3, wakes = 16
+const inks = [0x25eeff, 0xea39ff, 0xff6771, 0xffb12b, 0x8585ca, 0xdba889, 0x10111a, 0xfffdf6].map(c => new Color(c))
+const slots = 8, beads = 17, strands = 3, wakes = 16, flecks = 8
 // Independent rings: a long skid can't displace a splash, nectar or seam bead.
-const capacity = slots * (beads + strands) + wakes + 2
+const capacity = slots * (beads + strands) + wakes + flecks + 2
 const lifetime = .65
 
 const start = new Vector3(), travel = new Vector3()
@@ -295,6 +295,11 @@ export class Drops {
   private readonly dir = new Vector3()
   private readonly curve = new InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(DynamicDrawUsage)
   private readonly splashes = Array.from({length:slots},() => new Splash())
+  private readonly pigment = Array.from({length:flecks},() => ({
+    born:-Infinity, x:0,y:0,z:0, vx:0,vy:0,vz:0, radius:0, shade:0, flight:new Flight(),
+  }))
+  private fleck = 0
+  private untilShed = .8
   private readonly drive: Vector4
   private neck?: Splash
   private ankleX = 0
@@ -313,15 +318,16 @@ export class Drops {
     shape.setAttribute('curve',this.curve)
     this.mesh = new InstancedMesh(shape,new ShaderMaterial({
       uniforms,
-      vertexShader: `varying vec3 vPos, vNormal, vColor;
+      vertexShader: `varying vec3 vPos, vNormal;
+        varying vec4 vColor;
         uniform vec3 uLeftFoot, uRightFoot;
         attribute vec4 curve;
         varying vec2 vDye;
         void main() {
-          vColor = instanceColor;
+          // W: pear bias below one, either sole at +/-1, splash ligament
+          // at 2..3, or the walker's own pigment at 4 + pear bias.
+          vColor = vec4(instanceColor,step(4.,curve.w));
           vDye = position.xy*vec2(.77,.52)+position.z*vec2(.4,-.24)+vColor.rg;
-          // W encodes a pear bias below one, either sole at +/-1, and a
-          // splash ligament at 2..3. No extra geometry for the pinch.
           if (abs(curve.w)==1.) {
             // Evaluate both halves of the pulled neck on one curve. The
             // current sole uniforms are written *after* the particle update.
@@ -347,8 +353,9 @@ export class Drops {
             vDye.y = u*1.43+vColor.g;
           } else {
             float y = position.y;
-            float radius = 1.+curve.w*y, slope = curve.w;
-            if (curve.w>=2.) {
+            float slope = curve.w-4.*vColor.a;
+            float radius = 1.+slope*y;
+            if (slope>=2.) {
               // A thin spot migrates towards the bead. As it breaks, the
               // remaining paint gathers in the free end of the lower strand.
               float age = curve.w-2.;
@@ -369,17 +376,19 @@ export class Drops {
           gl_Position = projectionMatrix * viewMatrix * vec4(vPos,1.);
         }`,
       fragmentShader: lighting+marble+`
-        varying vec3 vPos, vNormal, vColor;
+        varying vec3 vPos, vNormal;
+        varying vec4 vColor;
         varying vec2 vDye;
         void main() {
           vec3 v = normalize(cameraPosition-vPos);
           vec3 n = normalize(vNormal);
           float s;
-          vec3 ink = mix(raisedPaint(vPos,vDye,s),vColor,.29);
+          vec3 ink = mix(raisedPaint(vPos,vDye,s),vColor.rgb,.29+.71*vColor.a);
           vec3 c = varnish(ink,n,v,vPos,1.34,s);
           c += ink*(.32+.42*max(0.,-n.y));
           c += vec3(1.35,1.17,.93)*pow(sat(dot(n,normalize(v+vec3(.42,.66,.13)))),54.);
-          gl_FragColor=vec4(c,1.);
+          // Keep even the tiniest ink beads out of the camera streaks.
+          gl_FragColor=vec4(c,mix(1.,uMirror,vColor.a));
         }`,
     }),capacity)
     this.mesh.frustumCulled = false
@@ -399,6 +408,8 @@ export class Drops {
       p.distance = 0
     }
     this.nextFlick = 0
+    for (const p of this.pigment) p.born = -Infinity
+    this.untilShed = .8
     this.mesh.count = 0
     this.banks.mesh.visible = false
     this.releasedAt = Infinity
@@ -533,6 +544,53 @@ export class Drops {
     return i
   }
 
+  // Spend metres actually travelled, not input, stride phase or camera motion.
+  // Once detached, each drop keeps a little of that velocity through a turn.
+  private shed(i: number, walk: Walk, dt: number) {
+    const { feet, motion, flight } = walk
+    const { velocity, run, slide, bank } = motion
+    const speed = velocity.length()
+    if (!walk.reduced && speed>1) {
+      this.untilShed -= speed*dt
+      if (this.untilShed<=0) {
+        this.untilShed += 1.65+1.6*Math.random()
+        const p = this.pigment[this.fleck]
+        p.shade = 6+(this.fleck&1)
+        this.fleck = (this.fleck+1)%flecks
+        const high = Math.random()<.55
+        const side = Math.random()<.5+.33*bank ? -1 : 1
+        const glide = slide*(1-flight.x)
+        const across = side*.158+.084*glide
+        const back = high ? .105-.21*run*(1-flight.x)-.13*flight.x : .123
+        const height = high ? 1.22-.08*run-.26*glide+.093*flight.y : .51-.16*glide
+        const {x:fx,y:fz} = this.drive
+        p.x = feet.x-across*fz-back*fx
+        p.y = feet.y+height
+        p.z = feet.z+across*fx-back*fz
+        const carry = .45+.22*Math.random(), toss = side*(1.05+.81*Math.random())
+        p.vx = carry*velocity.x-toss*fz
+        p.vy = 1.55+1.2*Math.random()+1.8*flight.y
+        p.vz = carry*velocity.y+toss*fx
+        p.radius = .037+.021*Math.random()
+        p.born = this.time
+        p.flight.reset()
+      }
+    }
+    for (const p of this.pigment) {
+      if (p.born===-Infinity) continue
+      const t = this.time-p.born
+      if (walk.reduced || t>=1.3) { p.born = -Infinity; continue }
+      this.center.set(p.x+t*p.vx,p.y+t*(p.vy-8*t),p.z+t*p.vz)
+      const vy = p.vy-16*t
+      const fade = p.flight.advance(walk,this.center,this.time,p.vx,p.vz,vy,p.radius)
+      if (!fade) { p.born = -Infinity; continue }
+      const pull = Math.min(1,Math.abs(vy)*.23)*fade
+      const r = p.radius*fade*Math.min(1,(1.3-t)*5)
+      this.place(i++,p.vx,vy,p.vz,r,1+.29*pull,p.shade,4+.22*pull)
+    }
+    return i
+  }
+
   private place(i: number, dx: number, dy: number, dz: number, r: number, h: number, ink: number, bias=0) {
     this.dir.set(dx,dy,dz).normalize()
     this.spin.setFromUnitVectors(up,this.dir)
@@ -646,6 +704,7 @@ export class Drops {
       if (!active) p.end = time
     }
     i = this.plumes(i,walk)
+    i = this.shed(i,walk,dt)
     this.mesh.count = i
     if (i) {
       this.mesh.instanceMatrix.needsUpdate = true
@@ -653,6 +712,41 @@ export class Drops {
       this.mesh.instanceColor!.needsUpdate = true
     }
   }
+}
+
+// The column of air over an open air bloom: seeds that rise where one floats.
+export function updraft(uniforms: Record<string,IUniform>) {
+  const points: number[] = []
+  for (let i=0; i<260; i++) {
+    const a = 2.39996*i, r = .5+9.6*Math.sqrt((i*.61803399)%1)
+    points.push(Math.cos(a)*r,(i*.47491)%1,Math.sin(a)*r)
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position',new Float32BufferAttribute(points,3))
+  return new Points(g,new ShaderMaterial({
+    uniforms, blending: AdditiveBlending, transparent: true, depthWrite: false,
+    vertexShader: `uniform float uTime, uHeight;
+      uniform vec4 uAir;
+      varying float vLight;
+      void main() {
+        float a=position.x*7.27+position.z*3.259;
+        float u=fract(position.y+uTime*(.052+.03*sin(a)));
+        vec3 p=uAir.xyz+vec3(position.x,.2+9.5*u,position.z)
+              +vec3(.5,0.,.5)*sin(vec3(.63,0.,.51)*uTime+a+5.*u);
+        vec4 eye=viewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*eye;
+        float z=max(1.,-eye.z);
+        vLight=uAir.w*smoothstep(0.,.12,u)*(1.-smoothstep(.62,1.,u))*(.35+.65*sin(a)*sin(a));
+        gl_PointSize=clamp(uHeight*.052*(.6+.4*sin(a*3.))/z,1.5,13.);
+      }`,
+    fragmentShader: `uniform vec3 uAirDye;
+      varying float vLight;
+      void main() {
+        vec2 d=gl_PointCoord-.5;
+        float r=dot(d,d);
+        gl_FragColor=vec4(uAirDye*1.7+.35*exp(-90.*r),vLight*exp(-r*22.));
+      }`,
+  }))
 }
 
 export function pollen(uniforms: Record<string,IUniform>) {

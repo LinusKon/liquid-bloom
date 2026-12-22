@@ -1,5 +1,5 @@
 import {
-  DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace,
+  DataArrayTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace,
 } from 'three'
 
 // Stops are in the order that a blade cuts across a single pour. Tiny white and
@@ -29,14 +29,16 @@ const recipes = [
 ]
 
 export function pigmentMaps() {
-  const w = 2048, row = 16
-  const pixels = new Uint8Array(w * recipes.length * row * 4)
+  // Independent mip chains keep the recipes apart without sixteen duplicate
+  // scanlines to protect each strip from its neighbours at mip four.
+  const w = 2048
+  const pixels = new Uint8Array(w * recipes.length * 4)
   recipes.forEach((recipe, j) => {
     const stops = recipe.split(' ').map(pair => {
       const [pos, hex] = pair.split(':')
       return [Number(pos), ...hex.match(/../g)!.map(b => parseInt(b, 16))]
     })
-    const base = j * row * w * 4
+    const base = j * w * 4
     for (let x = 0, i = 1; x < w; x++) {
       const p = 100 * x / w
       while (p > stops[i][0]) i++
@@ -46,9 +48,8 @@ export function pigmentMaps() {
       for (let c = 0; c < 3; c++) pixels[base + x * 4 + c] = a[c + 1] * (1 - f) + b[c + 1] * f
       pixels[base + x * 4 + 3] = 255
     }
-    for (let k = 1; k < row; k++) pixels.copyWithin(base + k * w * 4, base, base + w * 4)
   })
-  const pigments = new DataTexture(pixels, w, row * recipes.length)
+  const pigments = new DataArrayTexture(pixels, w, 1, recipes.length)
   pigments.colorSpace = SRGBColorSpace
   const data = new Uint8Array(256 * 256 * 4)
   let state = 211983

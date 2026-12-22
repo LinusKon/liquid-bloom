@@ -14,28 +14,46 @@ function launch(gl: WebGL2RenderingContext) {
   const cove = new Cove(canvas,gl)
   const {walk} = cove
   const {controls,sound,studio} = walk
-  const welcome = new Welcome(walk)
-  cove.garden.onMoment=key=>welcome.notice(key)
+  controls.onUnlock=pause
+  const syncMouse=()=>controls.syncLook(cove.garden.browsing)
+  const welcome = new Welcome(walk,cove.garden,cove.springs)
+  cove.garden.onMoment=(key,detail)=>welcome.notice(key,detail)
   const listen=document.querySelector<HTMLButtonElement>('#listen')!
   const still=document.querySelector<HTMLButtonElement>('#still')!
   let narration=true
   let muted=false, paused=false, lost=false, last=0, quiet=0, frame=0
+  const titleIdle=60000
+  let titleUntil=0
+
+  function wakeTitle() {
+    if (controls.active || paused) return
+    if (!frame) syncFrames()
+    else titleUntil=performance.now()+titleIdle
+  }
 
   function wakeTools() {
-    if (!controls.active) return
+    if (!controls.active) return wakeTitle()
     tools.classList.remove('quiet')
     quiet=performance.now()+3000
   }
 
   function animate(now: number) {
+    // Don't render a second full 3D world indefinitely in an unattended
+    // window. Standing still or listening *in the game* never times out.
+    if (!controls.active && now>titleUntil) {
+      frame=0
+      return
+    }
     const dt=last ? (now-last)*.001 : 1/60
     last=now
     cove.frame(dt)
     if (controls.active) {
       const browsing=cove.garden.browsing
+      controls.syncLook(browsing)
       const disabled=!walk.motion.grounded || controls.travelling || studio.enabled || browsing
       if (listen.disabled!==disabled) listen.disabled=disabled
       welcome.update(dt,narration ? sound.narration : undefined,browsing)
+      menu.orient()
     }
     if (controls.active && quiet && now>quiet) {
       tools.classList.add('quiet')
@@ -48,8 +66,10 @@ function launch(gl: WebGL2RenderingContext) {
   // its exact last view even when sheets are opened, changed or dismissed.
   function syncFrames() {
     cancelAnimationFrame(frame)
-    last=0
-    if (!paused && !document.hidden && !lost) frame=requestAnimationFrame(animate)
+    frame=last=0
+    if (paused || document.hidden || lost) return
+    titleUntil=performance.now()+titleIdle
+    frame=requestAnimationFrame(animate)
   }
 
   function start(replay=false) {
@@ -59,18 +79,33 @@ function launch(gl: WebGL2RenderingContext) {
     overlay.inert=true
     tools.hidden=false
     sound.setActive(!muted)
-    if (menu.firstWalk() || replay) welcome.begin()
+    if ((menu.firstWalk() && welcome.comments && !walk.journal.awakened && !walk.journal.collection.bag.length) || replay) welcome.begin()
     sound.cue('button',.66)
     canvas.focus({preventScroll:true})
     wakeTools()
-    if (paused) {
-      paused=false
-      syncFrames()
-    }
+    paused=false
+    syncMouse()
+    // A slow title draw or tab wake-up isn't part of the first spoken line.
+    syncFrames()
   }
 
   const away = () => walk.feet.distanceToSquared(walk.entrance)>.5
-  const menu = new Menu(walk.journal.seed,{
+  const menu = new Menu(walk,cove.springs,{
+    pond: (x,z,reach)=>cove.garden.wildlife.newtPond(walk.world,x,z,reach),
+    free() {
+      if (lost) return false
+      const spot=walk.clearGround()
+      if (!spot) return false
+      cove.travel(spot)
+      start()
+      welcome.end()
+      return true
+    },
+    face(yaw,pitch) {
+      controls.look(yaw,pitch)
+      start()
+      welcome.end()
+    },
     cue() { if (!muted) sound.feedback() },
     home() {
       if (lost) return
@@ -83,7 +118,9 @@ function launch(gl: WebGL2RenderingContext) {
       url.searchParams.set('seed',String(seed))
       location.assign(url)
     },
-    settings({music,effects,ambience,voices,comments,reduced,quality,muted:silent}) {
+    settings({music,effects,ambience,voices,comments,mouseLook,reduced,quality,muted:silent}) {
+      controls.mouseLook=mouseLook
+      if (welcome.comments && !comments) welcome.end()
       welcome.comments=comments
       narration=voices>0
       if (silent!==muted) {
@@ -99,10 +136,13 @@ function launch(gl: WebGL2RenderingContext) {
     },
   })
 
+  cove.garden.onFindBloom=()=>menu.findBloom()
+
   function listenHere(resting: boolean) {
     if (resting && (!controls.interactive || listen.disabled || studio.enabled || cove.garden.browsing)) return
     controls.clear()
     controls.resting=resting
+    syncMouse()
     game.classList.toggle('resting',resting)
     still.hidden=!resting
     if (resting) welcome.leave()
@@ -118,6 +158,7 @@ function launch(gl: WebGL2RenderingContext) {
     if (studio.enabled) studio.toggle()
     walk.save()
     controls.active=false
+    syncMouse()
     welcome.pause()
     sound.setActive(false)
     paused=true
@@ -142,6 +183,7 @@ function launch(gl: WebGL2RenderingContext) {
   document.getElementById('replay')!.addEventListener('click',()=>start(true))
   document.getElementById('menu-garden')!.addEventListener('click',()=>{
     start()
+    welcome.end()
     cove.garden.fromMenu()
   })
   document.getElementById('pause')!.addEventListener('click',pause)
@@ -165,22 +207,39 @@ function launch(gl: WebGL2RenderingContext) {
       e.preventDefault()
     } else if (!(e.target instanceof HTMLInputElement)) {
       if (e.code==='KeyM' || e.key.toLowerCase()==='m') mute()
+      else if (controls.interactive && e.code==='KeyK') welcome.end()
+      else if (controls.interactive && e.code==='KeyU') document.querySelector<HTMLButtonElement>('#step-free:not([hidden])')?.click()
       else if (e.key==='Enter' && !overlay.dataset.pane && !(e.target instanceof HTMLButtonElement)) start()
     }
   })
-  window.addEventListener('pointermove',wakeTools,{passive:true})
+  window.addEventListener('focus',wakeTitle)
+  // Request capture during the gesture, not just in the next frame.
+  window.addEventListener('click',syncMouse)
+  window.addEventListener('keydown',e=>{ syncMouse(); if (e.code==='Tab') wakeTools(); else wakeTitle() })
+  overlay.addEventListener('click',wakeTitle)
+  window.addEventListener('pointermove',()=>{ if (!document.pointerLockElement) wakeTools() },{passive:true})
   window.addEventListener('pointerdown',wakeTools,{passive:true})
+  // A moving window edge or mobile browser toolbar can report dozens of
+  // sizes. Keep drawing while it moves; rebuild HDR targets only at rest.
+  let resizeTimer=0
+  function fit(redraw=false) {
+    if (lost || document.hidden) return
+    if (cove.resize() || redraw) {
+      if (paused) cove.frame(0)
+      else wakeTitle()
+    }
+  }
   window.addEventListener('resize',()=>{
-    if (lost) return
-    cove.resize()
-    if (paused) cove.frame(0)
+    clearTimeout(resizeTimer)
+    resizeTimer=window.setTimeout(fit,96)
   })
   window.addEventListener('pagehide',()=>{ if (controls.active) walk.save() })
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden) {
       pause()
       sound.setActive(false)
-    }
+      if (!lost) cove.releaseViews()
+    } else fit(true)
     syncFrames()
   })
   canvas.addEventListener('webglcontextlost',e=>{
@@ -190,28 +249,40 @@ function launch(gl: WebGL2RenderingContext) {
     syncFrames()
     cove.contextLost()
     enter.disabled=true
-    error.textContent='The graphics context was lost. Waiting to reconnect…'
+    overlay.hidden=true
+    error.textContent='Your browser paused the graphics. Waiting to reconnect… '
+    if (document.getElementById('storage')!.hidden) {
+      const retry=document.createElement('button')
+      retry.type='button'
+      retry.textContent='Reload game'
+      retry.onclick=()=>location.reload()
+      error.append(retry)
+    }
     error.hidden=false
   })
   canvas.addEventListener('webglcontextrestored',()=>{
     lost=false
     walk.field.reset()
-    walk.paint.reset()
-    cove.resize()
-    cove.frame(0)
+    if (!document.hidden) {
+      cove.resize()
+      cove.frame(0)
+    }
     error.hidden=true
+    overlay.hidden=false
     enter.disabled=false
     syncFrames()
   })
 
-  cove.frame(1/60)
+  if (!document.hidden) cove.frame(1/60)
   game.classList.remove('loading')
   enter.disabled=false
   menu.show(false,away())
   syncFrames()
 }
 
-const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'})
+// Only the final fullscreen triangle goes to the canvas. All 3D passes
+// have their own depth attachment; a second full-size one stays unused.
+const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,powerPreference:'high-performance'})
 if (gl) launch(gl)
 else {
   overlay.hidden=true

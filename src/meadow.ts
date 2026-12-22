@@ -2,11 +2,13 @@ import { MathUtils, Triangle, Vector3, type Color } from 'three'
 import { CAPACITY, species, type Cutting, type Flower, type GardenPlot, type Planting, type Sap } from './collection'
 import type { Flora } from './flora'
 import type { Mass } from './form'
-import { woodlandWeight } from './habitat'
+import { woodlandWeight, type Land } from './habitat'
 import { bedVertex, relief } from './relief'
 import type { Soil } from './soil'
 import { CELL, hash, keyOf } from './space'
+import type { Springs } from './springs'
 import type { Walk } from './walk'
+import type { Animal } from './wildlife'
 import type { Cell, World } from './world'
 
 const { abs, cos, min, max, sin }=Math
@@ -14,6 +16,7 @@ const down=new Vector3(0,-1,0)
 const a=new Vector3(), b=new Vector3(), c=new Vector3()
 const point=new Vector3(), along=new Vector3(), eye=new Vector3()
 const PLANT_GAP=.66
+const GIFT_SIZE=.87
 
 interface Sprout extends Flower { mesh: number; vertex: number }
 
@@ -36,15 +39,16 @@ function nativeKind(cover: number, h: number, family: number, variant: number, f
   return kinds[(mix>>>8)%kinds.length]
 }
 
-function gentleBank(seed: number, x: number, z: number, h: number) {
-  return abs(relief(seed,x+.52,z)-h)<.36 && abs(relief(seed,x-.52,z)-h)<.36 &&
-    abs(relief(seed,x,z+.52)-h)<.36 && abs(relief(seed,x,z-.52)-h)<.36
+function gentleBank(land: Land, x: number, z: number, h: number) {
+  return abs(relief(land,x+.52,z)-h)<.36 && abs(relief(land,x-.52,z)-h)<.36 &&
+    abs(relief(land,x,z+.52)-h)<.36 && abs(relief(land,x,z-.52)-h)<.36
 }
 
 // Stable names come from the candidate, not from the order of successful
 // placements. A harvested plant cannot rename its neighbours on re-entry.
 const native = new WeakMap<Cell,Sprout[]>()
-export function wildflowers(seed: number, cell: Cell) {
+export function wildflowers(land: Land, cell: Cell) {
+  const {seed}=land
   const patch=native.get(cell)
   if (patch) return patch
   const {x,z,wood,perch,site}=cell
@@ -114,8 +118,8 @@ export function wildflowers(seed: number, cell: Cell) {
       if (glade && abs(u)<5.6 && v>-3 && v<9.1) continue
       if (find && (u-find[1])**2+(v-find[2])**2<1.8) continue
       if ((coast || haven) && (u+1.7)**2+(v-6.2)**2<2.56) continue
-      const cover=woodlandWeight(seed,x+u,z+v), h=relief(seed,x+u,z+v,cover)
-      if (abs(relief(seed,x+u+.42,z+v)-h)>.38 || abs(relief(seed,x+u,z+v+.42)-h)>.38) continue
+      const cover=woodlandWeight(seed,x+u,z+v), h=relief(land,x+u,z+v,cover)
+      if (abs(relief(land,x+u+.42,z+v)-h)>.38 || abs(relief(land,x+u,z+v+.42)-h)>.38) continue
       const kind=nativeKind(cover,h,family,variant,j===0)
       add(slot,kind,bedVertex(u,v))
       if (sport && (u-sx)**2+(v-sz)**2<3.24) sport=false
@@ -124,8 +128,8 @@ export function wildflowers(seed: number, cell: Cell) {
   }
   if (sport) {
     const px=x+sx, pz=z+sz
-    const cover=woodlandWeight(seed,px,pz), h=relief(seed,px,pz,cover)
-    if (gentleBank(seed,px,pz,h)) {
+    const cover=woodlandWeight(seed,px,pz), h=relief(land,px,pz,cover)
+    if (gentleBank(land,px,pz,h)) {
       const native=cover>.48 ? 17 : h<10 ? 18 : 16
       add(-35,native+((wind>>>24&7)===0 ? 3 : 0),bedVertex(sx,sz))
       if (seedling && (sx-tx)**2+(sz-tz)**2<3.24) seedling=false
@@ -133,8 +137,8 @@ export function wildflowers(seed: number, cell: Cell) {
   }
   if (seedling) {
     const px=x+tx, pz=z+tz
-    const cover=woodlandWeight(seed,px,pz), h=relief(seed,px,pz,cover)
-    if (gentleBank(seed,px,pz,h)) {
+    const cover=woodlandWeight(seed,px,pz), h=relief(land,px,pz,cover)
+    if (gentleBank(land,px,pz,h)) {
       const kind=cover>.48 ? 22 : h<10 ? 23 : 24
       add(-38,kind,bedVertex(tx,tz))
     }
@@ -154,7 +158,7 @@ function facePoint(mass: Mass, face: number) {
 // absolute positions for the journal, including beyond Float32 world range.
 function seat(world: World, mass: Mass, face: number, where: Vector3): Planting {
   const {x,y,z}=where, site: Planting={x,y,z}
-  if (mass.kind==='cast') return site
+  if (mass.kind==='cast' || mass.kind==='bloom') return site
   const i=mass.x/CELL, j=mass.z/CELL
   const mesh=world.cells.get(keyOf(i,j))!.surfaces.indexOf(mass)
   point.copy(where).sub(world.origin).sub(mass.mesh.position)
@@ -190,9 +194,23 @@ class Stem {
   flower!: Flower
   scale=1
   yaw=0
+  growth=1
 }
 
 interface Bloom { planted: number; drinking: number; before?: Sap }
+
+// A wild plant that somebody's stream has raised on its bank.
+export interface Seedling extends Flower { x: number; y: number; z: number; growth: number }
+
+// Floating heads part for a body in the water, returning to their roots
+// when it passes. Keep the picking position and the visible flower together.
+function part(at: Vector3, x: number, y: number, z: number, amount: number) {
+  const dx=at.x-x, dz=at.z-z, dy=at.y-y
+  const wake=max(0,1-(dx*dx+dz*dz+dy*dy)/2.56)
+  const drift=amount*wake*wake*wake
+  at.x+=dx*drift
+  at.z+=dz*drift
+}
 
 export class Meadow {
   private readonly onPour = new WeakMap<Planting,{y:number;revision:number}>()
@@ -205,6 +223,9 @@ export class Meadow {
   readonly spot=new Vector3()
   readonly normal=new Vector3(0,1,0)
   readonly closest=new Vector3()
+  private carried?: { id: string; from: Vector3; growth: number; time: number }
+  constructor(private readonly springs: Springs) {}
+  swimmers: readonly Animal[]=[]
   focus?: Flower
   high=false
   room=false
@@ -228,7 +249,7 @@ export class Meadow {
     point.set(at.x,found.y,at.z)
   }
 
-  private include(walk: Walk, flower: Flower) {
+  private include(walk: Walk, flower: Flower, growth=1) {
     const {feet}=walk
     const d2=(point.x-feet.x)**2+(point.z-feet.z)**2
     const tier=species[flower.kind].tier
@@ -243,20 +264,35 @@ export class Meadow {
     const kind=flower.kind
     const broad=(kind>=14 && kind<=17) || kind===20 || kind===21 || kind===23
     stem.yaw=broad ? ((flower.gene&1023)-512)*.00112 : (flower.gene&1023)*.006135923
-    const size=tier===3 ? 1.08 : .81+.32*(flower.gene>>>24)/255
+    let size=tier===3 ? 1.08 : .81+.32*(flower.gene>>>24)/255
+    // A wild flower floats when a hollow fills. Bring the flowerhead
+    // to the surface and tuck the stem away: it can still be picked.
+    if (d2<400 && walk.world.floats.size && !('at' in flower)) {
+      const wet=walk.world.afloat(point.x,point.z,point.y)-point.y
+      if (wet>0) {
+        const lift=1-MathUtils.smoothstep(d2,289,400)
+        const tuck=MathUtils.smoothstep(wet,0,.19)*lift
+        size*=1-.34*tuck
+        stem.at.y+=wet*lift-.13*tuck
+        part(stem.at,feet.x,feet.y,feet.z,tuck)
+        for (const a of this.swimmers) part(stem.at,a.x,a.y,a.z,1.45*tuck*a.swim)
+      }
+    }
     stem.scale=size*(1-MathUtils.smoothstep(d2,(far-6)**2,far*far))
+    stem.growth='mesh' in flower ? this.springs.growth(point) : growth
   }
 
   update(walk: Walk, active: boolean) {
-    const {world,feet,journal:{collection,seed},motion,controls}=walk
+    const {world,feet,journal:{collection,land},motion,controls}=walk
     this.count=0
     for (const [key,cell] of world.cells) {
       if (abs(cell.x-feet.x)>73 || abs(cell.z-feet.z)>73) continue
-      for (const flower of wildflowers(seed,cell)) {
+      for (const flower of wildflowers(land,cell)) {
         if (collection.picked.has(flower.id)) continue
         const {mesh}=cell.surfaces[flower.mesh]
         point.fromBufferAttribute(mesh.geometry.getAttribute('position'),flower.vertex)
         point.add(mesh.position).add(world.origin)
+        if (!flower.mesh && world.rootedAt(point.x,point.z)) continue
         this.include(walk,flower)
       }
       const saved=collection.planted.get(key)
@@ -265,22 +301,34 @@ export class Meadow {
         this.include(walk,flower)
       }
     }
+    for (const sprout of this.springs.seedlings) {
+      if (sprout.growth<=0 || collection.picked.has(sprout.id)) continue
+      point.set(sprout.x,sprout.y,sprout.z)
+      this.include(walk,sprout,sprout.growth)
+    }
     this.mount=this.focus=undefined
     this.site=undefined
     this.high=this.room=false
     if (!active || !motion.grounded || motion.sliding) return
     const dx=sin(controls.yaw), dz=-cos(controls.yaw)
-    if (collection.bag.length) this.aim(walk,dx,dz)
+    if (collection.bag.length) {
+      this.aim(walk,dx,dz,.54)
+      // A wild stem can already occupy the ring in a brand new garden.
+      // Offer the other hand, but never move a planting out of the bed.
+      if (!this.room && this.site && !this.full) this.aim(walk,dx,dz,-.38)
+    }
     let best=Infinity
     for (let i=0;i<this.count;i++) {
       const {at,flower}=this.visible[i]
       const x=at.x-feet.x, y=at.y-feet.y, z=at.z-feet.z
       const d2=x*x+z*z
-      if (this.room && abs(at.y-this.spot.y)<.81 && (at.x-this.spot.x)**2+(at.z-this.spot.z)**2<PLANT_GAP*PLANT_GAP) this.room=false
+      // Saved cuttings can always be moved, even in a very old garden
+      // where nobody has led the paint to a sleeping bloom yet.
+      if (!walk.journal.awakened && !('at' in flower)) continue
       if (flower.kind===5 && d2<83 && y>1.5 && dx*x+dz*z>-.5) this.high=true
       // No picking the crown through the ground, from a jump, or through a
       // turned-back wall. Looking at a neighbour favours it over one behind.
-      if (abs(y)>1.17 || d2>4.25 || d2+y*y>4.75) continue
+      if (abs(y)>1.17 || d2>4.25 || d2+y*y>4.75 || this.visible[i].growth<1) continue
       const rank=d2+1.28*y*y-1.17*(dx*x+dz*z)
       if (rank>=best || !openPath(walk,at)) continue
       this.focus=flower
@@ -289,22 +337,35 @@ export class Meadow {
     }
   }
 
-  private aim(walk: Walk, dx: number, dz: number) {
+  private aim(walk: Walk, dx: number, dz: number, side: number) {
     const {local,world:{origin,shore},journal:{collection}}=walk
-    point.set(local.x+dx*1.46-dz*.54,local.y+1.03,local.z+dz*1.46+dx*.54)
+    point.set(local.x+dx*1.46-dz*side,local.y+1.03,local.z+dz*1.46+dx*side)
     shore.cast(point,down,2.55,'solid')
     if (!shore.target) return
+    point.addVectors(shore.point,origin)
+    const site=shore.target.kind==='bed' ? collection.plotAt(point.x,point.z) : undefined
+    if (this.site && this.site!==site) return
+    this.site=site
     this.mount=shore.target
     this.face=shore.triangle
-    this.spot.addVectors(shore.point,origin)
+    this.spot.copy(point)
     this.normal.copy(shore.normal)
-    if (this.mount.kind==='bed') this.site=collection.plotAt(this.spot.x,this.spot.z)
-    this.room=!this.full && shore.normal.y>.53 && openPath(walk,this.spot)
+    if (this.full || this.normal.y<=.53) return
+    for (let i=0;i<this.count;i++) {
+      const {at}=this.visible[i]
+      if (abs(at.y-point.y)<.81 && (at.x-point.x)**2+(at.z-point.z)**2<PLANT_GAP*PLANT_GAP) return
+    }
+    this.room=openPath(walk,this.spot)
   }
 
   get hasSpot() { return this.mount!==undefined }
 
+  gather(id: string, from: Vector3, growth: number, time: number) {
+    this.carried={id,from:from.clone(),growth,time}
+  }
+
   reset() {
+    this.carried=undefined
     this.blooms.clear()
     this.focus=undefined
   }
@@ -367,22 +428,38 @@ export class Meadow {
       if (walk.reduced || time>max(bloom.planted+2.45,bloom.drinking+1.95)) this.blooms.delete(flower)
     }
     for (let i=0;i<this.count;i++) {
-      const {at,flower,scale,yaw}=this.visible[i]
+      const {at,flower,scale,yaw,growth:sprouted}=this.visible[i]
       const bloom=this.blooms.size ? this.blooms.get(flower) : undefined
       const age=bloom ? time-bloom.planted : Infinity
       const glow=flower===this.focus ? 1 : max(0,1-age*.59)
-      const growth=min(1,.045+age/(1.86+.53*(flower.gene&255)/255))
+      const growth=min(sprouted,.045+age/(1.86+.53*(flower.gene&255)/255))
       const uptake=bloom ? min(1.3,(time-bloom.drinking)*.72) : 1.3
       flora.add(flower,at.x-origin.x,at.y-.047,at.z-origin.z,scale,yaw,glow,false,growth,uptake,bloom?.before)
     }
+    for (const p of this.springs.places.values()) {
+      if (!p.offering || p.distance>38) continue
+      flora.add(p.flower,p.site.x-origin.x,p.giftY,p.site.z-origin.z,
+        GIFT_SIZE,0,p.distance<12 ? .76 : 0,true,max(.045,p.shoot))
+    }
+    if (this.carried && (walk.reduced || bag[0]?.id!==this.carried.id || time-this.carried.time>=1.32)) this.carried=undefined
     if (bag.length && walk.controls.active && !walk.studio.enabled) {
       // The bundle rides at the right hip, leaving the face and hands free.
       const s=sin(motion.heading), c=cos(motion.heading)
       const bob=walk.reduced ? 0 : .026*sin(2.07*time)+motion.pace*.05*sin(motion.stride)
       for (let i=0;i<min(3,bag.length);i++) {
         const f=bag[i], side=i===2 ? .26 : i===1 ? .47 : .38, back=.12+i*.048
-        flora.add(f,local.x+c*side-s*back,local.y+.35+bob-.16*motion.slide,local.z+s*side+c*back,
-          (i ? .38 : .61)*(species[f.kind].tier===3 ? .75 : 1),-motion.heading+i*1.91,i ? .12 : .54,true)
+        point.set(local.x+c*side-s*back,local.y+.35+bob-.16*motion.slide,local.z+s*side+c*back)
+        let arc=0, turn=0, size=i ? .38 : .61, growth=1
+        if (!i && this.carried) {
+          const elapsed=time-this.carried.time, t=MathUtils.smoothstep(elapsed,0,1.32)
+          arc=sin(Math.PI*t); turn=(1-t)*(2*Math.PI+Math.atan2(s,c))
+          size+=(1-t)*(GIFT_SIZE-size)+.2*arc
+          growth=max(.045,min(1,this.carried.growth+2.4*elapsed))
+          point.lerp(this.splash.subVectors(this.carried.from,origin),1-t)
+          point.x+=.79*c*arc; point.z+=.79*s*arc; point.y+=1.54*arc
+        }
+        flora.add(f,point.x,point.y,point.z,
+          size*(species[f.kind].tier===3 ? .75 : 1),-motion.heading+i*1.91+turn,i ? .12 : .54+.43*arc,true,growth)
       }
     }
     flora.end()

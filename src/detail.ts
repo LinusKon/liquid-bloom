@@ -1,13 +1,10 @@
-import { BufferAttribute, BufferGeometry, type Mesh, type Vector3 } from 'three'
-import { CELL } from './space'
+import { Box3, BufferAttribute, BufferGeometry, Frustum, Matrix4, type Camera, type Mesh, type Vector3 } from 'three'
+import { CELL, SINK } from './space'
 import type { World } from './world'
 
 // Only connectivity changes. Preserve every patch boundary, UV seam and
 // end point; keep enough sides to close even the thinnest stems.
-const grids = new WeakMap<BufferGeometry,number[]>()
-export function registerPatches(g: BufferGeometry, layout: number[]) {
-  grids.set(g,layout)
-}
+export const patchGrids = new WeakMap<BufferGeometry,number[]>()
 
 // In the main pass only thin the long axis of dense ribbons. Keep every
 // fold across their width, and always visit the last row, even on odd grids.
@@ -63,7 +60,7 @@ function detail(g: BufferGeometry, bed: boolean, ribbon=false) {
   const cache=ribbon ? ribbons : silhouettes
   const previous=cache.get(g)
   if (previous) return previous
-  const layout=grids.get(g)
+  const layout=patchGrids.get(g)
   if (!bed && !layout) return g
   const indices=layout ? patchIndices(g,layout,ribbon) : bank ??= bankIndices(Math.sqrt(g.getAttribute('position').count))
   if (!indices) {
@@ -78,6 +75,30 @@ function detail(g: BufferGeometry, bed: boolean, ribbon=false) {
   cache.set(g,shape)
   g.addEventListener('dispose',()=>shape.dispose())
   return shape
+}
+
+// The patches run along stems, petals and hillsides. Trim only the two
+// invisible ends of a batch: one draw call, the same indices in the same
+// order. Visit each end lazily, at most once per immutable index buffer.
+const span=3*1024
+const bounds=new WeakMap<BufferGeometry,Box3[]>()
+function segment(g: BufferGeometry, boxes: Box3[], part: number) {
+  let box=boxes[part]
+  if (!box) {
+    const index=g.index!.array, end=Math.min(index.length,(part+1)*span)
+    let first=Infinity, last=0
+    for (let k=part*span;k<end;k++) {
+      first=Math.min(first,index[k]); last=Math.max(last,index[k])
+    }
+    const p=g.getAttribute('position').array
+    box=boxes[part]=new Box3()
+    const {min,max}=box
+    for (let i=first*3;i<=last*3;i+=3) {
+      min.x=Math.min(min.x,p[i]); min.y=Math.min(min.y,p[i+1]); min.z=Math.min(min.z,p[i+2])
+      max.x=Math.max(max.x,p[i]); max.y=Math.max(max.y,p[i+1]); max.z=Math.max(max.z,p[i+2])
+    }
+  }
+  return box
 }
 
 class DrawList {
@@ -102,6 +123,73 @@ class DrawList {
 export class Detail {
   private readonly secondary=new DrawList()
   private readonly primary=new DrawList()
+  private readonly hidden: Mesh[]=[]
+  private readonly trimmed: BufferGeometry[]=[]
+  private readonly projection=new Matrix4()
+  private readonly view=new Frustum()
+  private readonly box=new Box3()
+
+  private visible(local: Box3, at: Vector3, bed: boolean, drop: number, water: number, feet: Vector3) {
+    const b=this.box.copy(local).translate(at)
+    if (bed) {
+      // On the outer bank every fine vertex can snap up to a metre to
+      // the next node and take its encoded height (0..64 m).
+      b.expandByScalar(1.25)
+      b.min.y=Math.min(b.min.y,0); b.max.y=Math.max(b.max.y,64)
+    } else {
+      // Sway, resonance, the opening corolla and falling beads. Keep the
+      // full neighbourhood of footsteps and the two delayed shoulders.
+      b.expandByScalar(b.distanceToPoint(feet)<6 ? 7 : 3.5)
+      if (drop>0) {
+        b.min.y=Math.min(b.min.y,-4.01)-drop
+        b.max.y-=drop
+      }
+    }
+    return b.max.y>=water-.06 && this.view.intersectsBox(b)
+  }
+
+  // Called once per *actual* camera, after Three updates its matrices.
+  // The sun doesn't sink any bodies and the mirror clips below water.
+  crop(world: World, feet: Vector3, camera: Camera, shadow: boolean, water: number) {
+    this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    for (const cell of world.cells.values()) {
+      const d=shadow ? 0 : Math.hypot(cell.x-world.origin.x-feet.x,cell.z-world.origin.z-feet.z)
+      const t=Math.max(0,Math.min(1,(d-SINK.start)/(SINK.end-SINK.start)))
+      const drop=SINK.depth*(t*t*(3-2*t))**4
+      for (const surface of cell.surfaces) {
+        const {mesh,kind}=surface, bed=kind==='bed', g=mesh.geometry
+        if (!mesh.visible || (bed ? shadow : kind!=='body')) continue
+        if (!bed && d>SINK.end+.001) {
+          this.hidden.push(mesh); mesh.visible=false
+          continue
+        }
+        // Moving islands, the parting veil and any hand-shaped surface
+        // retain their own live bounds. Never cache a deformed pose.
+        if (surface.displaced || (!bed && cell.site==='drift') || !this.view.intersectsObject(mesh)) continue
+        const count=g.index!.count, parts=Math.ceil(count/span)
+        let start=0, end=parts
+        if (!this.visible(g.boundingBox!,mesh.position,bed,drop,water,feet)) end=0
+        else if (parts>2) {
+          let boxes=bounds.get(g)
+          if (!boxes) { boxes=[]; bounds.set(g,boxes) }
+          while (start<end && !this.visible(segment(g,boxes,start),mesh.position,bed,drop,water,feet)) start++
+          while (end>start+1 && !this.visible(segment(g,boxes,end-1),mesh.position,bed,drop,water,feet)) end--
+        }
+        if (start===end) {
+          this.hidden.push(mesh); mesh.visible=false
+        } else if (start || end<parts) {
+          this.trimmed.push(g)
+          g.setDrawRange(start*span,Math.min(count,end*span)-start*span)
+        }
+      }
+    }
+  }
+
+  uncrop() {
+    for (const mesh of this.hidden) mesh.visible=true
+    for (const g of this.trimmed) g.setDrawRange(0,Infinity)
+    this.hidden.length=this.trimmed.length=0
+  }
 
   prepare(world: World, eye: Vector3, light: boolean, secondary: boolean) {
     const range=light ? 11 : 20
@@ -128,6 +216,7 @@ export class Detail {
   focus() { this.secondary.restore() }
 
   restore() {
+    this.uncrop()
     this.secondary.restore()
     this.primary.restore()
   }
