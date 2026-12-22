@@ -115,6 +115,12 @@ export class Welcome {
       case 'dry': case 'kin': case 'near': return tap ? 'Wake bloom' : 'F · Wake bloom'
       case 'take': case 'little': return tap ? 'Take the flower' : 'F · Take the flower'
       case 'grow': return tap ? 'Grow garden' : 'G · Grow garden'
+      case 'nectar':
+        switch (this.walk.controls.lookCue) {
+          case 'tab': return '+1 nectar · Press Tab to look around for an animal'
+          case 'click': return '+1 nectar · Click to look around for an animal'
+          default: return '+1 nectar · Find a wild animal'
+        }
       case 'share': return tap ? 'Give nectar' : 'Y · Give nectar'
       case 'full': return tap ? 'New garden' : 'N · New garden'
       case 'ride': return tap ? 'Ride' : 'Z · Ride'
@@ -148,7 +154,7 @@ export class Welcome {
 
   begin() { this.play('grey') }
 
-  notice(key: Moment, detail: string) {
+  notice(key: Moment, detail?: string) {
     if (!this.comments || this.heard.has(key)) return false
     this.play(key,detail)
     return true
@@ -206,7 +212,7 @@ export class Welcome {
     if (!this.intro && this.comments) this.observe(dt)
     const part=this.part
     if (!part) return
-    if (part==='roots' || part==='plant') {
+    if (part==='roots' || part==='plant' || part==='nectar') {
       const next=this.action(part)
       if (this.hint.textContent!==next) this.hint.textContent=next
     }

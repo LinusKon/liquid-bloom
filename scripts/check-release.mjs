@@ -409,6 +409,54 @@ async function recover(page) {
   await context.dispose()
 }
 
+// Click Plant with the cursor free. When the other controls fade, the way
+// back to mouse look must stay legible and work without another key press.
+async function lookAfterNectar(page, savePrefix) {
+  await page.locator('#pluck[data-action=take]').waitFor()
+  await page.keyboard.press('f')
+  await page.keyboard.press('g')
+  await page.keyboard.down('s')
+  await page.locator('#ground-here:enabled').waitFor()
+  await page.keyboard.up('s')
+  await page.keyboard.press('g')
+  await page.locator('#plant:enabled').waitFor()
+  await page.keyboard.press('Tab')
+  await page.waitForFunction(() => !document.pointerLockElement)
+  await page.locator('#plant').click()
+  await page.locator('#nectar-count').waitFor()
+  await page.locator('#invitation').filter({hasText:/Tab/}).waitFor()
+  const hint = page.getByRole('button', {name:/Tab.*Look around/i})
+  await hint.waitFor()
+  await page.locator('#tools.quiet').waitFor()
+  const sample = await page.waitForFunction(() => {
+    function opacity(id) {
+      let value = 1
+      for (let el = document.getElementById(id); el; el = el.parentElement) value *= Number(getComputedStyle(el).opacity)
+      return value
+    }
+    return opacity('pause') < .4 && {hint:opacity('mouse-look')}
+  })
+  assert((await sample.jsonValue()).hint > .9, 'Lost the mouse hint after earning nectar')
+  await sample.dispose()
+  if (proof) await page.screenshot({path:join(proof, 'desktop-nectar.jpg'), quality:90})
+  // Placing the bed and pausing both save the actual view, not just the
+  // pointer lock. Mouse movement alone must turn it in both axes.
+  const view = () => page.evaluate(name => JSON.parse(localStorage.getItem(name)), savePrefix + 'visit')
+  const before = await view()
+  await hint.click()
+  await page.waitForFunction(() => document.pointerLockElement?.id === 'bay')
+  const {width, height} = page.viewportSize()
+  await page.mouse.move(width*.45, height*.52)
+  await page.mouse.move(width*.64, height*.63, {steps:8})
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.keyboard.press('Escape')
+  await page.locator('#game:not(.playing) #enter').waitFor()
+  const after = await view()
+  assert(Math.abs(after.yaw-before.yaw) > .1 && Math.abs(after.pitch-before.pitch) > .05,
+    'The mouse did not turn the camera after earning nectar')
+  console.log('nectar: Look around stayed legible; clicking it restored horizontal and vertical mouse look')
+}
+
 // Stand where a stream passes the first sleeping bloom and dig one channel to
 // its roots. The world has to answer, and to be found that way on return.
 async function feed(browser, base) {
@@ -452,6 +500,7 @@ async function feed(browser, base) {
     await enter()
     await page.waitForTimeout(2000)
     assert.equal(await page.evaluate(key => localStorage.getItem(key), savePrefix + 'waters'), saved, 'A reload counted as a new discovery')
+    if (engine === chromium) await lookAfterNectar(page, savePrefix)
     assert.deepEqual(failures, [], 'bloom: browser errors')
     console.log('bloom: one channel wakes it, and it is still awake after reloading')
   } finally {

@@ -77,7 +77,7 @@ export class Controls {
       if (locked && !this.looking) { document.exitPointerLock(); return }
       const escaped=this.captured && !locked && this.looking
       this.captured=locked
-      if (locked) { this.retryLock=false; this.mouseButton.textContent='Tab · Cursor' }
+      if (locked && this.retryLock) { this.retryLock=false; this.hintMouse() }
       canvas.classList.toggle('captured',locked)
       if (escaped) this.onUnlock?.()
     })
@@ -276,14 +276,30 @@ export class Controls {
 
   private reach() { this.cursor.set(Math.min(.53,.22*innerHeight/innerWidth),-.38) }
 
+  // Shared by the persistent button and the first nectar caption. No mouse
+  // advice on touch or while the garden book or a drawing tool is open.
+  get lookCue() {
+    if (this.mouseButton.hidden) return
+    if (this.retryLock) return 'click'
+    if (this.freeCursor) return 'tab'
+  }
+
+  private hintMouse() {
+    const button=this.mouseButton, cue=this.lookCue
+    button.classList.toggle('resume-look',!!cue)
+    button.querySelector('kbd')!.hidden=cue==='click'
+    if (cue==='click') button.removeAttribute('aria-keyshortcuts')
+    else button.setAttribute('aria-keyshortcuts','Tab')
+    button.querySelector('span')!.textContent=cue==='click' ? 'Click to look around' : cue ? 'Look around' : 'Free cursor'
+  }
+
   private readonly declined=()=>{
-    if (!this.looking || document.pointerLockElement===this.canvas) return
+    if (!this.looking || this.retryLock || document.pointerLockElement===this.canvas) return
     this.retryLock=true
-    this.mouseButton.textContent='Click · Lock mouse'
+    this.hintMouse()
   }
 
   private capture() {
-    this.retryLock=false
     this.enteringLook=true
     // Browsers without Pointer Lock still have hover look inside the
     // canvas. Older implementations signal refusal via pointerlockerror.
@@ -297,7 +313,6 @@ export class Controls {
     const look=canLook && !this.freeCursor
     if (this.looking===look) return
     this.looking=look
-    this.mouseButton.textContent=look ? 'Tab · Cursor' : 'Tab · Look'
     this.hover=false
     this.aim=-1
     this.tap=this.stirring=this.releasePoint=false
@@ -305,6 +320,7 @@ export class Controls {
       this.captured=this.retryLock=false
       if (document.pointerLockElement===this.canvas) document.exitPointerLock()
     } else this.capture()
+    if (canLook) this.hintMouse()
   }
 
   look(yaw=0, pitch=-.10) {
