@@ -29,7 +29,7 @@ For smooth play, turn on graphics acceleration in your browser. If WebGL runs on
 
 | | Keyboard and mouse | Touch |
 | --- | --- | --- |
-| Walk and look | WASD, move the mouse to look, Tab for the cursor, scroll to zoom | Drag left to walk, right to look, pinch to zoom |
+| Walk and look | WASD, move the mouse to look, scroll to zoom. Tab frees the cursor. Press Tab again or click Look around to return. | Drag left to walk, right to look, pinch to zoom |
 | Sprint, slide, jump | Hold Shift, press Z while running, Space to jump | Push further, then tap Slide or Jump |
 | Ride a stream | Stand in the current and press Z. Steer, brake or jump out | Stand in the current and tap Ride |
 | Stir the paint | Hold E or hold the pointer still | Hold a finger still |

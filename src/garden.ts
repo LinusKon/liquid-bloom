@@ -31,7 +31,7 @@ export function growingSeason() {
 
 export class Garden {
   private readonly badges=gifts.map(kind=>({kind,icon:document.getElementById('power-'+kind)!,seconds:0}))
-  onMoment?: (key: Moment, detail: string) => boolean
+  onMoment?: (key: Moment, detail?: string) => boolean
   get browsing() { return this.preview || this.reading || this.portrait.active }
   onFindBloom?: () => void
   readonly field: Meadow
@@ -304,7 +304,7 @@ export class Garden {
     this.nectar.collect(at)
     const {collection}=this.walk.journal
     const label=`${why} · +${drops} nectar`
-    const first=collection.nectar===1 && this.onMoment?.('nectar','+1 nectar · Find a wild animal')
+    const first=collection.nectar===1 && this.onMoment?.('nectar')
     if (first || collection.canExpand && collection.plot?.count===CAPACITY && this.onMoment?.('full',label)) {
       this.art.hidden=true
     } else this.message(label+'. Give a drop to a wild animal to make a friend.',5.2,true)
