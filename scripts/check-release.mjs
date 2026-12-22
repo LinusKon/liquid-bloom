@@ -117,8 +117,14 @@ async function play(browser, base, touch) {
   page.setDefaultTimeout(software ? 120_000 : 30_000)
   const failures = []
   const missing = new Set(assets)
-  // Observe the game's own live mixer, including on hosts without speakers.
-  // No injected audio context or exception filter: device errors still fail.
+  // On runners without speakers select Chromium's native silent sink when
+  // opening the device. Muting the default sink still tries to initialise it.
+  if (silentOutput) await page.addInitScript(() => {
+    window.AudioContext = class extends AudioContext {
+      constructor(options) { super({ ...options, sinkId: { type: 'none' } }) }
+    }
+  })
+  // Observe the real graph in both cases. Renderer errors still fail.
   const audio = engine === chromium ? await page.context().newCDPSession(page) : null
   let mixer
   if (audio) {
@@ -196,11 +202,14 @@ async function play(browser, base, touch) {
       console.log(`${mode}: realtime Web Audio advancing (${silentOutput ? 'silent output' : 'default output'})`)
     }
     if (touch) {
+      await see('#pluck[data-action="find"]')
       await choose('#garden')
       await choose('#ground-here:enabled')
       await see('#garden[title*="0 of 8"]')
       await choose('#pluck[data-action="find"]')
       await see('#compass')
+      assert.match(await page.textContent('#toward'), /Gravity Flower/)
+      console.log(`${mode}: following the first bloom from the garden`)
       await page.keyboard.down('w')
       await see('#pluck[data-action="wake"]')
       await page.keyboard.up('w')
@@ -208,7 +217,8 @@ async function play(browser, base, touch) {
       await see('#channel-start')
       await shot('channel')
       await guideStream(page)
-      await see('#pluck[data-action="take"]')
+      await page.locator('#pluck[data-action="take"]').waitFor({timeout: software ? 300_000 : 30_000})
+      console.log(`${mode}: the stream reached the roots`)
       await shot('awake')
       await choose('#pluck[data-action="take"]')
       await see('#hand')
@@ -236,6 +246,7 @@ async function play(browser, base, touch) {
       await choose('#enter')
       await see('#garden[title*="1 of 8"]')
       assert.equal(await page.getAttribute('#garden', 'title'), garden, 'Garden score changed on reload')
+      await see('#nectar-count')
       assert.equal(await page.textContent('#nectar-count'),'1', 'The first nectar did not survive reload')
       await choose('#pause')
       await choose('#explore')
@@ -321,6 +332,7 @@ async function play(browser, base, touch) {
     console.log(`${mode}: ${assets.size} assets, live colour, controls and saved state OK`)
   } catch (error) {
     if (failures.length) console.error(failures)
+    if (!page.isClosed()) console.error(`${mode}:`, await page.locator('body').innerText())
     await shot('failure')
     throw error
   } finally {
@@ -438,7 +450,6 @@ const server = await preview({
 try {
   const base = `http://127.0.0.1:${server.httpServer.address().port}${site.pathname}`
   const args = software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu']
-  if (silentOutput) args.push('--disable-audio-output')
   const browser = await engine.launch(engine === chromium ? { channel, executablePath, args } : { executablePath })
   try {
     console.log(`${process.platform} ${process.arch}: ${channel} ${browser.version()}`)

@@ -64,7 +64,7 @@ jobs:
           - os: windows-2025
             browser: msedge
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:

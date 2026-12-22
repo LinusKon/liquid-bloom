@@ -417,10 +417,15 @@ export class Cove {
     }
     if (dt>0) {
       if (this.mode==='auto') this.budget(dt)
-      const step=Math.min(.065,dt)
-      this.garden.advance(step)
-      walk.update(step,this.drops,this.lenses)
-      this.springs.update(step,this.drops)
+      // A software rasterizer can spend seconds on a single picture. Let
+      // roots and feet catch up, still testing every short step for contact.
+      const ticks=this.software ? Math.min(4,Math.ceil(dt/.065)) : 1
+      const step=Math.min(.065,dt/ticks)
+      for (let i=0;i<ticks;i++) {
+        this.garden.advance(step)
+        walk.update(step,this.drops,this.lenses)
+        this.springs.update(step,this.drops)
+      }
     }
     this.clock.value = walk.time
     this.climate()

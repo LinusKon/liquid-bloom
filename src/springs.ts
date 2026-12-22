@@ -306,7 +306,9 @@ export class Springs implements Streams, Neighbours {
       this.search=undefined
       if (step.value) this.found(step.value)
       else this.plans.set(id,null)
-    } while (performance.now()<until)
+      // At an arrival, finish the nearest search behind the curtain. Otherwise
+      // planting the first bed can restart it on different ground on a slow CPU.
+    } while (performance.now()<until || this.eager && !this.places.size && this.search)
   }
 
   private found(site: Site) {
